@@ -1,0 +1,2577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Port Vance: Underground</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #070b14;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(16, 185, 129, 0.4); }
+            50% { box-shadow: 0 0 24px rgba(16, 185, 129, 0.85); }
+        }
+        .glow-emerald {
+            animation: pulseGlow 2.5s infinite;
+        }
+        @keyframes sirenFlash {
+            0%, 100% { background-color: rgba(239, 68, 68, 0.16); }
+            50% { background-color: rgba(59, 130, 246, 0.16); }
+        }
+        .siren-overlay {
+            animation: sirenFlash 0.55s infinite;
+            pointer-events: none;
+        }
+        #minimap-canvas {
+            width: 156px;
+            height: 156px;
+            border-radius: 12px;
+            cursor: crosshair;
+        }
+        @media (min-width: 640px) {
+            #minimap-canvas {
+                width: 184px;
+                height: 184px;
+            }
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- Three.js Canvas Container -->
+    <div id="game-container" class="absolute inset-0 z-0"></div>
+
+    <!-- Siren Alert Overlay -->
+    <div id="siren-overlay" class="hidden absolute inset-0 z-10 siren-overlay"></div>
+
+    <!-- Top HUD Bar -->
+    <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <!-- Finances & Respect -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3 py-2 rounded-xl shadow-xl flex items-center gap-3">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">Dirty Cash</div>
+                    <div id="hud-cash" class="mono text-sm sm:text-base font-bold text-white">$450</div>
+                </div>
+                <div class="h-7 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-sky-400 font-bold">Clean Bank</div>
+                    <div id="hud-bank" class="mono text-sm sm:text-base font-bold text-white">$1,200</div>
+                </div>
+                <div class="h-7 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold">Street Rep</div>
+                    <div id="hud-rep" class="mono text-sm sm:text-base font-bold text-amber-300">Lv.1 (25)</div>
+                </div>
+            </div>
+
+            <!-- District & Time Pill -->
+            <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3 py-2 rounded-xl shadow-xl flex items-center gap-2.5">
+                <div>
+                    <div id="hud-district" class="text-xs font-black tracking-wide text-emerald-400">PIER 9 DOCKS</div>
+                    <div id="hud-time" class="mono text-[11px] text-slate-300">Day 1 • 21:30 (NIGHT)</div>
+                </div>
+                <div id="curfew-badge" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    NIGHT +25%
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Next-Step Quest / Objective Tracker -->
+        <div id="quest-banner" class="hidden xl:flex items-center gap-2.5 bg-slate-900/90 backdrop-blur-md border border-emerald-500/40 px-3.5 py-2 rounded-xl shadow-xl pointer-events-auto max-w-md">
+            <div class="w-6 h-6 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black text-xs flex items-center justify-center shrink-0" id="quest-step-num">1</div>
+            <div class="min-w-0">
+                <div class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">Next Objective</div>
+                <div id="quest-text" class="text-xs font-semibold text-white truncate">Harvest ready crop or plant seeds at Safehouse</div>
+            </div>
+            <button onclick="guideToNextObjective()" class="bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shrink-0 transition">
+                🎯 Guide
+            </button>
+        </div>
+
+        <!-- Heat & Quick Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <!-- 4-Tier Heat Meter -->
+            <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3 py-1.5 sm:py-2 rounded-xl shadow-xl flex flex-col items-end">
+                <div class="flex items-center gap-1.5">
+                    <span id="hud-heat-tier" class="text-[10px] uppercase font-bold tracking-wider text-emerald-400">Clear</span>
+                    <div id="hud-stars" class="flex gap-0.5 text-xs sm:text-sm">
+                        <span class="text-slate-600">★</span>
+                        <span class="text-slate-600">★</span>
+                        <span class="text-slate-600">★</span>
+                        <span class="text-slate-600">★</span>
+                    </div>
+                </div>
+                <div class="w-24 sm:w-28 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+                    <div id="hud-heat-bar" class="h-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-600 transition-all duration-300" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <button onclick="openGuideModal()" class="bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 p-2 sm:p-2.5 rounded-xl shadow-xl text-xs font-bold text-sky-300 transition" title="Controls & Field Guide">
+                ❓
+            </button>
+            <button id="btn-audio" onclick="toggleAudio()" class="bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 p-2 sm:p-2.5 rounded-xl shadow-xl text-slate-200 transition" title="Toggle Synth Audio">
+                🔊
+            </button>
+            <button onclick="saveGame(true)" class="hidden sm:inline-flex bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 px-3 py-2.5 rounded-xl shadow-xl text-xs font-bold text-slate-200 transition">
+                💾 Save
+            </button>
+            <button onclick="togglePhone()" class="bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl shadow-xl text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 glow-emerald transition">
+                📱 <span class="hidden md:inline">Burner</span> <span class="bg-emerald-950/60 px-1.5 py-0.5 rounded text-[10px] mono">[TAB]</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Mobile/Tablet Compact Objective Pill -->
+    <div class="xl:hidden fixed top-16 left-2.5 right-2.5 z-20 flex justify-center pointer-events-none">
+        <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 pointer-events-auto max-w-full">
+            <span id="quest-step-num-sm" class="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">STEP 1</span>
+            <span id="quest-text-sm" class="text-[11px] font-medium text-slate-200 truncate">Harvest or plant at Safehouse</span>
+            <button onclick="guideToNextObjective()" class="text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 rounded shrink-0">🎯 Go</button>
+        </div>
+    </div>
+
+    <!-- Floating Context Interaction Prompt -->
+    <div id="interact-prompt" class="hidden fixed bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+        <button onclick="triggerInteraction()" class="bg-slate-900/95 hover:bg-slate-800 border-2 border-emerald-400 text-white px-5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 transition transform hover:scale-105">
+            <span class="bg-emerald-500 text-slate-950 font-black px-2 py-0.5 rounded-lg text-xs mono">SPACE / E</span>
+            <span id="interact-label" class="font-bold text-sm tracking-wide">Interact</span>
+        </button>
+    </div>
+
+    <!-- Toast Notification Feed -->
+    <div id="toast-container" class="fixed top-24 xl:top-20 left-2.5 z-30 flex flex-col gap-2 max-w-xs sm:max-w-sm pointer-events-none"></div>
+
+    <!-- LIVE MINIMAP RADAR (Bottom-Right above controls) -->
+    <div class="fixed bottom-20 sm:bottom-16 right-2.5 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-700/90 p-2 rounded-2xl shadow-2xl pointer-events-auto">
+        <div class="flex items-center justify-between px-1 pb-1">
+            <span class="text-[10px] font-black uppercase tracking-wider text-slate-300">Radar • Click to Walk</span>
+            <button id="btn-cancel-waypoint" onclick="clearWaypoint()" class="hidden text-[10px] font-bold text-rose-400 hover:text-rose-300">✕ Clear</button>
+        </div>
+        <canvas id="minimap-canvas" width="184" height="184"></canvas>
+    </div>
+
+    <!-- Bottom Controls & Inventory Hotbar -->
+    <div class="fixed bottom-2.5 left-2.5 right-2.5 z-20 flex flex-col sm:flex-row items-center justify-between gap-2 pointer-events-none">
+        <!-- Quick Inventory Summary -->
+        <div class="bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3 py-2 rounded-xl shadow-xl flex items-center gap-2.5 pointer-events-auto overflow-x-auto max-w-full">
+            <div class="text-[10px] uppercase font-bold text-slate-400 shrink-0">Stash:</div>
+            <div id="hud-inventory" class="flex items-center gap-2 text-xs mono shrink-0"></div>
+        </div>
+
+        <!-- Quick Hotkeys + Touch D-pad -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="hidden lg:flex items-center gap-2 bg-slate-900/85 border border-slate-700/70 px-3 py-1.5 rounded-xl text-[11px] text-slate-300">
+                <span><strong class="text-white">WASD</strong> Walk</span>
+                <span>•</span>
+                <span><strong class="text-white">Drag / Q-E</strong> Cam</span>
+                <span>•</span>
+                <span><strong class="text-emerald-400">1</strong> Lab</span>
+                <span><strong class="text-sky-400">2</strong> Crew</span>
+                <span><strong class="text-purple-400">3</strong> Map</span>
+                <span><strong class="text-amber-400">4</strong> Fronts</span>
+            </div>
+            <!-- Touch D-pad -->
+            <div class="grid grid-cols-3 gap-1 sm:hidden bg-slate-900/85 p-1.5 rounded-xl border border-slate-700">
+                <div></div>
+                <button id="touch-up" class="w-9 h-9 bg-slate-800 active:bg-emerald-600 rounded-lg font-bold text-white flex items-center justify-center">▲</button>
+                <div></div>
+                <button id="touch-left" class="w-9 h-9 bg-slate-800 active:bg-emerald-600 rounded-lg font-bold text-white flex items-center justify-center">◀</button>
+                <button id="touch-down" class="w-9 h-9 bg-slate-800 active:bg-emerald-600 rounded-lg font-bold text-white flex items-center justify-center">▼</button>
+                <button id="touch-right" class="w-9 h-9 bg-slate-800 active:bg-emerald-600 rounded-lg font-bold text-white flex items-center justify-center">▶</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- STREET DEAL / NEGOTIATION MODAL -->
+    <div id="deal-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl">
+            <div class="flex justify-between items-start mb-3">
+                <div>
+                    <span id="deal-npc-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">Local Buyer</span>
+                    <h2 id="deal-npc-name" class="text-xl font-black text-white mt-1">Marcus Vance</h2>
+                    <p id="deal-npc-info" class="text-xs text-slate-400">Loyalty: 40% • Prefers: Energetic</p>
+                </div>
+                <button onclick="closeDealModal()" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+
+            <div id="deal-suspicion-box" class="mb-3 p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+                <span class="text-xs text-slate-300">Vibe Check:</span>
+                <span id="deal-suspicion-text" class="mono text-xs font-bold text-emerald-400">Relaxed (Low Risk)</span>
+            </div>
+
+            <div class="mb-3">
+                <label class="block text-xs font-bold uppercase text-slate-400 mb-1">Select Packaged Strain</label>
+                <select id="deal-product-select" onchange="updateDealCalculations()" class="w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"></select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/70">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">Units</span>
+                        <span id="deal-qty-val" class="mono font-bold text-white">1</span>
+                    </div>
+                    <input id="deal-qty-slider" type="range" min="1" max="10" value="1" oninput="updateDealCalculations()" class="w-full accent-emerald-500">
+                </div>
+                <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/70">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">Price / Unit</span>
+                        <span id="deal-price-val" class="mono font-bold text-emerald-400">$45</span>
+                    </div>
+                    <input id="deal-price-slider" type="range" min="15" max="450" value="45" oninput="updateDealCalculations()" class="w-full accent-emerald-500">
+                </div>
+            </div>
+
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 mb-4 flex items-center justify-between">
+                <div>
+                    <div class="text-[11px] text-slate-400">Acceptance Odds</div>
+                    <div id="deal-odds" class="mono text-lg font-black text-emerald-400">88%</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[11px] text-slate-400">Total Payout</div>
+                    <div id="deal-total" class="mono text-lg font-black text-white">$45</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button onclick="executeStreetDeal()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl transition shadow-lg">
+                    🤝 Pitch Offer
+                </button>
+                <button onclick="closeDealModal()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition">
+                    Walk Away
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SAFEHOUSE PRODUCTION & STRAIN LAB MODAL -->
+    <div id="lab-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60">
+                <div>
+                    <h2 class="text-lg sm:text-xl font-black text-white flex items-center gap-2">
+                        🧪 Safehouse Production Pipeline
+                    </h2>
+                    <p class="text-xs text-slate-400">1. Grow Crops → 2. Mix & Craft Strain → 3. Package Units → 4. Sell or Front Crew</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="plantAllEmptyPots()" class="bg-emerald-700/80 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
+                        🌱 Plant All Empty
+                    </button>
+                    <button onclick="harvestAllReadyPots()" class="bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
+                        ✂️ Harvest Ready
+                    </button>
+                    <button onclick="closeLabModal()" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+                </div>
+            </div>
+
+            <div class="p-4 overflow-y-auto space-y-5 flex-1">
+                <!-- Step 1: Grow Pots -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Step 1: Hydroponic Grow Bays (6 Pots)</h3>
+                        <span id="lab-equipment-bonus" class="text-[11px] mono text-slate-400">Lights Lv.1 • Yield x1.0</span>
+                    </div>
+                    <div id="grow-slots-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"></div>
+                </div>
+
+                <!-- Step 2 & 3: Strain Mixer & Packaging -->
+                <div class="bg-slate-800/50 border border-slate-700/80 rounded-xl p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-purple-400">Step 2 & 3: Strain Mixer & Packaging Bench</h3>
+                        <button onclick="quickCraftBestAvailable()" class="bg-purple-700/80 hover:bg-purple-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition">
+                            ⚡ Auto-Mix Best Stash
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Raw Harvest</label>
+                            <select id="mix-base-select" onchange="previewMixResult()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white"></select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Additive / Modifier</label>
+                            <select id="mix-mod-select" onchange="previewMixResult()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white"></select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Custom Strain Label</label>
+                            <input id="mix-custom-name" type="text" placeholder="e.g. Pier 9 Phantom" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white">
+                        </div>
+                    </div>
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-700/60">
+                        <div id="mix-preview-stats" class="text-xs text-slate-300"></div>
+                        <button onclick="craftAndPackageStrain()" class="bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold px-4 py-2 rounded-lg shadow transition">
+                            ⚗️ Craft & Bag (5 Units)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Step 4: Darknet Supply Drop -->
+                <div>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2">Darknet Seed & Catalyst Supply</h3>
+                    <div id="supply-store-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BURNER PHONE OS OVERLAY -->
+    <div id="phone-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border-2 border-slate-700 rounded-[2rem] max-w-2xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="bg-slate-950 px-5 py-2.5 flex items-center justify-between border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="mono text-[11px] font-bold text-slate-300">VANCE-OS v2.4 // ENCRYPTED</span>
+                </div>
+                <button onclick="togglePhone()" class="text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-full">
+                    Close [TAB]
+                </button>
+            </div>
+
+            <div class="grid grid-cols-5 bg-slate-950/70 border-b border-slate-800 text-[11px] sm:text-xs font-bold">
+                <button onclick="switchPhoneTab('orders')" id="tab-orders" class="py-2.5 text-center border-b-2 border-emerald-500 text-emerald-400 bg-slate-900/60">📦 Drops</button>
+                <button onclick="switchPhoneTab('dealers')" id="tab-dealers" class="py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-white">🕴️ Crew [2]</button>
+                <button onclick="switchPhoneTab('map')" id="tab-map" class="py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-white">🗺️ City [3]</button>
+                <button onclick="switchPhoneTab('launder')" id="tab-launder" class="py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-white">🧼 Fronts [4]</button>
+                <button onclick="switchPhoneTab('upgrades')" id="tab-upgrades" class="py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-white">⚡ Gear</button>
+            </div>
+
+            <div id="phone-content" class="p-4 overflow-y-auto flex-1 space-y-3"></div>
+        </div>
+    </div>
+
+    <!-- CONTROLS & FIELD GUIDE MODAL -->
+    <div id="guide-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                <h2 class="text-lg font-black text-white">Port Vance Field Guide & Controls</h2>
+                <button onclick="closeGuideModal()" class="text-slate-400 hover:text-white text-xl font-bold">✕</button>
+            </div>
+            <div class="text-xs text-slate-300 space-y-2">
+                <p><strong class="text-emerald-400">Movement & Radar:</strong> Use <span class="mono text-white">WASD</span> / Arrows to move, click & drag to orbit camera, scroll to zoom, or <strong class="text-sky-300">click directly on the Radar</strong> to auto-walk to a destination.</p>
+                <p><strong class="text-purple-400">Production Loop:</strong> Visit your Safehouse (<span class="mono text-white">E</span> or <span class="mono text-white">Space</span>) to plant seeds, harvest crops, mix custom strains with additives, and package units.</p>
+                <p><strong class="text-amber-400">Syndicate & Fronts:</strong> Hire dealers in the Crew tab, toggle <strong class="text-emerald-300">Auto-Front</strong> so they pull stock automatically, promote Lieutenants, and buy Fronts to turn Dirty Cash into Clean Bank funds.</p>
+                <p><strong class="text-rose-400">Heat & Police:</strong> High heat escalates Patrol Watch → Cruiser Pursuit → Narcotics Sting → SWAT Lockdown. Break sightlines and let heat cool down.</p>
+            </div>
+            <button onclick="closeGuideModal()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs">Got It</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * ============================================================================
+ * PORT VANCE: UNDERGROUND — COMPLETE 3D WEBGL SIMULATION ENGINE
+ * ============================================================================
+ */
+
+// ----------------------------------------------------------------------------
+// 1. PROCEDURAL WEB AUDIO SYNTHESIZER (No external URLs needed)
+// ----------------------------------------------------------------------------
+const AudioEngine = {
+    ctx: null,
+    muted: false,
+    init() {
+        if (!this.ctx) {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+    },
+    playTone(freq, type = 'sine', duration = 0.15, vol = 0.12, delay = 0) {
+        if (this.muted) return;
+        try {
+            this.init();
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+            gain.gain.setValueAtTime(vol, this.ctx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(this.ctx.currentTime + delay);
+            osc.stop(this.ctx.currentTime + delay + duration);
+        } catch (e) {}
+    },
+    cash() {
+        this.playTone(987.77, 'triangle', 0.12, 0.15, 0);
+        this.playTone(1318.51, 'triangle', 0.25, 0.18, 0.08);
+    },
+    craft() {
+        this.playTone(320, 'sawtooth', 0.08, 0.1, 0);
+        this.playTone(480, 'sine', 0.15, 0.12, 0.07);
+    },
+    notify() {
+        this.playTone(587.33, 'sine', 0.1, 0.1, 0);
+        this.playTone(880, 'sine', 0.18, 0.1, 0.09);
+    },
+    alert() {
+        this.playTone(440, 'sawtooth', 0.2, 0.15, 0);
+        this.playTone(349.23, 'sawtooth', 0.25, 0.15, 0.18);
+    }
+};
+
+function toggleAudio() {
+    AudioEngine.muted = !AudioEngine.muted;
+    document.getElementById('btn-audio').textContent = AudioEngine.muted ? '🔇' : '🔊';
+    if (!AudioEngine.muted) AudioEngine.notify();
+}
+
+// ----------------------------------------------------------------------------
+// 2. GAME DATA & CONFIGURATION (Port Vance Districts, Strains, Dealers, Fronts)
+// ----------------------------------------------------------------------------
+const DISTRICTS = [
+    {
+        id: 'pier9',
+        name: 'Pier 9 Docks',
+        subtitle: 'Harbor cranes, cargo containers & starter safehouse',
+        bounds: { minX: -165, maxX: -45, minZ: -25, maxZ: 165 },
+        center: { x: -105, z: 75 },
+        unlockRep: 0,
+        priceMult: 1.0,
+        policeDensity: 1,
+        color: '#10b981',
+        desc: 'South-west waterfront yard. Starter safehouse, cargo cranes, and steady entry-level buyers.'
+    },
+    {
+        id: 'glassworks',
+        name: 'Glassworks Yard',
+        subtitle: 'Rail spurs, glass silos & bulk cargo lanes',
+        bounds: { minX: -45, maxX: 165, minZ: 45, maxZ: 165 },
+        center: { x: 65, z: 105 },
+        unlockRep: 80,
+        priceMult: 1.35,
+        policeDensity: 2,
+        color: '#34d399',
+        desc: 'South-east industrial depot with rail sidings and high-volume street runners.'
+    },
+    {
+        id: 'neon_strip',
+        name: 'Neon Strip',
+        subtitle: 'Nightclubs, glowing signs & late-night trendsetters',
+        bounds: { minX: -165, maxX: -45, minZ: -165, maxZ: -25 },
+        center: { x: -105, z: -95 },
+        unlockRep: 140,
+        priceMult: 1.65,
+        policeDensity: 2,
+        color: '#c084fc',
+        desc: 'Central-west entertainment avenue. Club buyers pay big premiums for Energetic & Euphoric strains.'
+    },
+    {
+        id: 'midtown',
+        name: 'Midtown Market',
+        subtitle: 'Commercial plazas, storefronts & laundering hubs',
+        bounds: { minX: -45, maxX: 55, minZ: -45, maxZ: 45 },
+        center: { x: 5, z: 0 },
+        unlockRep: 220,
+        priceMult: 1.95,
+        policeDensity: 3,
+        color: '#fbbf24',
+        desc: 'Busy central hub with storefronts, crosswalks, and active cruiser patrols.'
+    },
+    {
+        id: 'ironworks',
+        name: 'Ironworks Foundry',
+        subtitle: 'Blast furnaces, storage tanks & heavy logistics',
+        bounds: { minX: -165, maxX: 55, minZ: -165, maxZ: -45 },
+        center: { x: 20, z: -105 },
+        unlockRep: 340,
+        priceMult: 2.35,
+        policeDensity: 3,
+        color: '#fb923c',
+        desc: 'North-west heavy industrial zone with smokestacks, tanks, and undercover narcs.'
+    },
+    {
+        id: 'sovereign',
+        name: 'Sovereign Hills',
+        subtitle: 'Upscale estates, plazas & elite VIP clientele',
+        bounds: { minX: 55, maxX: 165, minZ: -165, maxZ: 45 },
+        center: { x: 110, z: -65 },
+        unlockRep: 520,
+        priceMult: 3.0,
+        policeDensity: 4,
+        color: '#38bdf8',
+        desc: 'North-east hilltop district. Wealthiest buyers in Port Vance, backed by heavy patrol & SWAT coverage.'
+    }
+];
+
+const SEEDS = [
+    { id: 'harbor_green', name: 'Harbor Green', seedCost: 25, growTime: 16, baseYield: 6, basePrice: 34, trait: 'Chill', color: 0x22c55e },
+    { id: 'neon_diesel', name: 'Neon Diesel', seedCost: 55, growTime: 22, baseYield: 7, basePrice: 58, trait: 'Energetic', color: 0xa855f7 },
+    { id: 'vance_gold', name: 'Vance Gold', seedCost: 110, growTime: 28, baseYield: 8, basePrice: 95, trait: 'Euphoric', color: 0xf59e0b },
+    { id: 'sovereign_frost', name: 'Sovereign Frost', seedCost: 210, growTime: 34, baseYield: 9, basePrice: 150, trait: 'VIP', color: 0x38bdf8 }
+];
+
+const MODIFIERS = [
+    { id: 'none', name: 'Pure Uncut (No Additive)', cost: 0, mult: 1.0, bonusTrait: 'Pure' },
+    { id: 'volt_soda', name: 'Volt Energy Syrup', cost: 18, mult: 1.35, bonusTrait: 'Energetic' },
+    { id: 'menthol_mist', name: 'Arctic Menthol Crystals', cost: 35, mult: 1.58, bonusTrait: 'Stealthy' },
+    { id: 'amber_nectar', name: 'Golden Honey Terpenes', cost: 65, mult: 1.9, bonusTrait: 'Euphoric' },
+    { id: 'stardust', name: 'Sovereign Nootropic Dust', cost: 120, mult: 2.4, bonusTrait: 'VIP' }
+];
+
+const INITIAL_DEALERS = [
+    {
+        id: 'd1', name: 'Dante "Sparks" Cruz', hired: false, hireCost: 250,
+        loyalty: 65, stealth: 58, speed: 72, capacity: 20, cut: 20,
+        district: 'pier9', rank: 'Street Runner', stock: 0, strainName: 'Harbor Green', unitPrice: 36,
+        autoFront: true, busted: false, heat: 0, earnings: 0
+    },
+    {
+        id: 'd2', name: 'Nadia "Ghost" Volkov', hired: false, hireCost: 650,
+        loyalty: 75, stealth: 86, speed: 68, capacity: 30, cut: 22,
+        district: 'neon_strip', rank: 'Street Runner', stock: 0, strainName: 'Harbor Green', unitPrice: 58,
+        autoFront: true, busted: false, heat: 0, earnings: 0
+    },
+    {
+        id: 'd3', name: 'Big Hector', hired: false, hireCost: 1400,
+        loyalty: 82, stealth: 54, speed: 86, capacity: 45, cut: 24,
+        district: 'glassworks', rank: 'Street Runner', stock: 0, strainName: 'Harbor Green', unitPrice: 75,
+        autoFront: false, busted: false, heat: 0, earnings: 0
+    },
+    {
+        id: 'd4', name: 'Evelyn Sterling', hired: false, hireCost: 3200,
+        loyalty: 90, stealth: 92, speed: 84, capacity: 60, cut: 26,
+        district: 'sovereign', rank: 'Street Runner', stock: 0, strainName: 'Harbor Green', unitPrice: 130,
+        autoFront: false, busted: false, heat: 0, earnings: 0
+    }
+];
+
+const FRONT_BUSINESSES = [
+    { id: 'carwash', name: 'Pier 9 Express Car Wash', district: 'Pier 9 Docks', buyCost: 600, owned: false, ratePerMin: 280, desc: 'Steady foam & wash receipts clean starter cash.' },
+    { id: 'lounge', name: 'Velvet Pulse Rooftop Lounge', district: 'Neon Strip', buyCost: 1800, owned: false, ratePerMin: 820, desc: 'High-margin cover charges & bottle service.' },
+    { id: 'logistics', name: 'Ironworks Freight Logistics', district: 'Ironworks Foundry', buyCost: 4200, owned: false, ratePerMin: 1950, desc: 'Dispatch invoices convert large dirty cash stacks.' },
+    { id: 'boutique', name: 'Sovereign Atelier Boutique', district: 'Sovereign Hills', buyCost: 9500, owned: false, ratePerMin: 4800, desc: 'Bespoke luxury sales launder fortunes rapidly.' }
+];
+
+const UPGRADES = [
+    { id: 'lights', name: 'Full-Spectrum LED Grow Rigs', level: 1, maxLevel: 5, baseCost: 300, useBank: true, desc: '+20% harvest yield & faster crop growth.' },
+    { id: 'press', name: 'Vacuum Curing & Press Station', level: 1, maxLevel: 5, baseCost: 450, useBank: true, desc: '+15% street value on all custom mixed strains.' },
+    { id: 'scanner', name: 'Police Band & Narc Scanner', level: 1, maxLevel: 4, baseCost: 500, useBank: true, desc: 'Reveals undercover narcs & slows Heat buildup.' },
+    { id: 'security', name: 'Safehouse Blast Doors & Cameras', level: 1, maxLevel: 4, baseCost: 750, useBank: true, desc: 'Protects stash from high-tier raids.' }
+];
+
+// ----------------------------------------------------------------------------
+// 3. CENTRAL GAME STATE (With localStorage persistence)
+// ----------------------------------------------------------------------------
+let state = {
+    cash: 450,
+    bank: 1200,
+    rep: 25,
+    heat: 0,
+    day: 1,
+    timeMinutes: 21 * 60 + 30,
+    activePhoneTab: 'orders',
+    seeds: { harbor_green: 4, neon_diesel: 2, vance_gold: 0, sovereign_frost: 0 },
+    modifiers: { none: 99, volt_soda: 3, menthol_mist: 2, amber_nectar: 1, stardust: 0 },
+    rawHarvest: { harbor_green: 6, neon_diesel: 0, vance_gold: 0, sovereign_frost: 0 },
+    packaged: [
+        { id: 'pkg_1', name: 'Dockside OG', baseId: 'harbor_green', trait: 'Chill', qty: 8, unitValue: 38 }
+    ],
+    growSlots: [
+        { id: 0, seedId: 'harbor_green', progress: 100, ready: true },
+        { id: 1, seedId: 'harbor_green', progress: 65, ready: false },
+        { id: 2, seedId: null, progress: 0, ready: false },
+        { id: 3, seedId: null, progress: 0, ready: false },
+        { id: 4, seedId: null, progress: 0, ready: false },
+        { id: 5, seedId: null, progress: 0, ready: false }
+    ],
+    dealers: JSON.parse(JSON.stringify(INITIAL_DEALERS)),
+    fronts: JSON.parse(JSON.stringify(FRONT_BUSINESSES)),
+    upgrades: JSON.parse(JSON.stringify(UPGRADES)),
+    deadDrops: [
+        { id: 'dd_1', client: 'Kira (Dock Foreman)', district: 'Pier 9 Docks', strainReq: 'Any', qty: 3, payout: 155, expiresIn: 180 },
+        { id: 'dd_2', client: 'DJ Pulse', district: 'Neon Strip', strainReq: 'Energetic', qty: 4, payout: 310, expiresIn: 240 }
+    ]
+};
+
+function saveGame(showToastMsg = false) {
+    try {
+        localStorage.setItem('port_vance_save_v2', JSON.stringify(state));
+        if (showToastMsg) showToast('Empire progress saved locally.', 'emerald');
+    } catch (e) {}
+}
+
+function loadGame() {
+    try {
+        const raw = localStorage.getItem('port_vance_save_v2');
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            state = Object.assign(state, parsed);
+            if (!Array.isArray(state.growSlots) || state.growSlots.length < 6) {
+                state.growSlots = [
+                    { id: 0, seedId: 'harbor_green', progress: 100, ready: true },
+                    { id: 1, seedId: null, progress: 0, ready: false },
+                    { id: 2, seedId: null, progress: 0, ready: false },
+                    { id: 3, seedId: null, progress: 0, ready: false },
+                    { id: 4, seedId: null, progress: 0, ready: false },
+                    { id: 5, seedId: null, progress: 0, ready: false }
+                ];
+            }
+        }
+    } catch (e) {}
+}
+
+// ----------------------------------------------------------------------------
+// 4. PROCEDURAL TEXTURES & THREE.JS 3D WORLD ENGINE (360x360 WORLD)
+// ----------------------------------------------------------------------------
+const WORLD_HALF = 175; // 350x350 playable expanse
+let scene, camera, renderer;
+let playerGroup, playerPos = new THREE.Vector3(-105, 0, 82);
+let waypointPos = null;
+let waypointBeacon = null;
+let camYaw = 0.65, camPitch = 0.65, camDist = 28;
+let isDraggingCam = false, prevMouse = { x: 0, y: 0 };
+const keysPressed = {};
+
+const interactables = [];
+const npcBuyers = [];
+const policeUnits = [];
+const trafficCars = [];
+let currentInteractTarget = null;
+let activeDealNpc = null;
+
+let ambientLight, dirLight, hemiLight;
+const emissiveLamps = [];
+
+function createBuildingTexture(baseHex, winHex, rows = 4, cols = 4) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Subtle facade trim
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, 120, 128, 8);
+
+    const padX = 14;
+    const padY = 14;
+    const gapX = 10;
+    const gapY = 12;
+    const w = (128 - padX * 2 - gapX * (cols - 1)) / cols;
+    const h = (112 - padY * 2 - gapY * (rows - 1)) / rows;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const lit = Math.random() > 0.35;
+            ctx.fillStyle = lit ? winHex : '#0f172a';
+            ctx.fillRect(padX + c * (w + gapX), padY + r * (h + gapY), Math.max(4, w), Math.max(5, h));
+        }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+}
+
+function createRoadTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle asphalt speckle
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let i = 0; i < 240; i++) {
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+
+    // Center dashed lane line
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([18, 16]);
+    ctx.beginPath();
+    ctx.moveTo(128, 0);
+    ctx.lineTo(128, 256);
+    ctx.stroke();
+
+    // Side edge lines
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(14, 256);
+    ctx.moveTo(242, 0);
+    ctx.lineTo(242, 256);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+}
+
+function init3DWorld() {
+    const container = document.getElementById('game-container');
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090f1d);
+    scene.fog = new THREE.FogExp2(0x090f1d, 0.0042);
+
+    camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 420);
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    // Three-point style hemisphere + directional + ambient lighting
+    hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e293b, 0.75);
+    scene.add(hemiLight);
+
+    ambientLight = new THREE.AmbientLight(0x334155, 0.55);
+    scene.add(ambientLight);
+
+    dirLight = new THREE.DirectionalLight(0xfde68a, 1.15);
+    dirLight.position.set(95, 130, 80);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 15;
+    dirLight.shadow.camera.far = 360;
+    const d = 175;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    buildCityEnvironment();
+    buildPlayerAvatar();
+    buildWaypointBeacon();
+    spawnInitialNPCs();
+    spawnPolicePatrols();
+    spawnCityTraffic();
+
+    renderer.domElement.addEventListener('mousedown', (e) => {
+        if (e.button === 0 || e.button === 2) {
+            isDraggingCam = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        }
+    });
+    window.addEventListener('mouseup', () => { isDraggingCam = false; });
+    window.addEventListener('mousemove', (e) => {
+        if (!isDraggingCam) return;
+        const dx = e.clientX - prevMouse.x;
+        const dy = e.clientY - prevMouse.y;
+        camYaw -= dx * 0.0065;
+        camPitch = Math.max(0.32, Math.min(1.25, camPitch + dy * 0.0055));
+        prevMouse = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.addEventListener('wheel', (e) => {
+        camDist = Math.max(14, Math.min(58, camDist + e.deltaY * 0.018));
+    }, { passive: true });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+}
+
+function createBox(w, h, d, color, x, y, z, castShadow = true, tex = null) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mat = new THREE.MeshStandardMaterial({
+        color: tex ? 0xffffff : color,
+        map: tex || null,
+        roughness: 0.72,
+        metalness: 0.16
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    return mesh;
+}
+
+function createEmissiveBox(w, h, d, colorHex, x, y, z) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 1.5,
+        roughness: 0.3
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    emissiveLamps.push(mesh);
+    return mesh;
+}
+
+function addTreeCluster(x, z, scale = 1) {
+    const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35 * scale, 0.5 * scale, 2.4 * scale, 7),
+        new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 })
+    );
+    trunk.position.set(x, 1.2 * scale, z);
+    trunk.castShadow = true;
+    scene.add(trunk);
+
+    const foliage = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(2.1 * scale, 1),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })
+    );
+    foliage.position.set(x, 3.3 * scale, z);
+    foliage.castShadow = true;
+    scene.add(foliage);
+}
+
+function addHarborCrane(x, z, colorHex = 0xeab308) {
+    createBox(1.4, 24, 1.4, colorHex, x, 12, z);
+    createBox(22, 1.3, 1.6, colorHex, x + 6, 23.5, z);
+    createBox(0.4, 9, 0.4, 0x94a3b8, x + 14, 18.5, z, false);
+}
+
+function buildCityEnvironment() {
+    // Expansive Ground
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(520, 520),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Harbor Ocean on Far West
+    const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(140, 520),
+        new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.2, metalness: 0.65 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(-240, -0.25, 0);
+    scene.add(water);
+
+    // Textured Asphalt Road Grid (x = -45, x = +55, z = -45, z = +45)
+    const roadTexNS = createRoadTexture();
+    roadTexNS.repeat.set(1, 24);
+    const roadTexEW = createRoadTexture();
+    roadTexEW.repeat.set(1, 24);
+
+    [-45, 55].forEach(rx => {
+        const r = new THREE.Mesh(new THREE.PlaneGeometry(12, 350), new THREE.MeshStandardMaterial({ map: roadTexNS, roughness: 0.85 }));
+        r.rotation.x = -Math.PI / 2;
+        r.position.set(rx, 0.03, 0);
+        r.receiveShadow = true;
+        scene.add(r);
+    });
+
+    [-45, 45].forEach(rz => {
+        const r = new THREE.Mesh(new THREE.PlaneGeometry(350, 12), new THREE.MeshStandardMaterial({ map: roadTexEW, roughness: 0.85 }));
+        r.rotation.x = -Math.PI / 2;
+        r.rotation.z = Math.PI / 2;
+        r.position.set(0, 0.03, rz);
+        r.receiveShadow = true;
+        scene.add(r);
+    });
+
+    const dockWinTex = createBuildingTexture('#1e293b', '#34d399', 3, 4);
+    const neonWinTex = createBuildingTexture('#1e1b4b', '#f472b6', 5, 4);
+    const indWinTex = createBuildingTexture('#334155', '#fbbf24', 3, 3);
+    const hillWinTex = createBuildingTexture('#cbd5e1', '#7dd3fc', 4, 5);
+
+    // 1. PIER 9 DOCKS (SW: x -155..-55, z 55..155)
+    addHarborCrane(-148, 65, 0xeab308);
+    addHarborCrane(-148, 125, 0xf97316);
+    const cColors = [0x059669, 0x0284c7, 0xd97706, 0xb91c1c];
+    for (let i = 0; i < 10; i++) {
+        createBox(4.5, 3.4, 10, cColors[i % cColors.length], -132 + (i % 2) * 7, 1.7, 58 + i * 9);
+    }
+    createBox(18, 9, 14, 0xffffff, -122, 4.5, 138, true, dockWinTex);
+
+    // PLAYER STARTER SAFEHOUSE LAB in Pier 9 Docks (-105, 72)
+    createBox(11, 5.2, 13, 0x065f46, -105, 2.6, 72, true, dockWinTex);
+    createEmissiveBox(11.4, 0.45, 13.4, 0x10b981, -105, 5.25, 72);
+    addBeaconMarker(-105, 0.12, 80, 0x10b981, 2.2);
+    interactables.push({
+        id: 'safehouse_main',
+        type: 'safehouse',
+        pos: new THREE.Vector3(-105, 0, 80),
+        radius: 5.5,
+        label: 'Enter Safehouse Lab & Grow Ops'
+    });
+
+    // Dead Drop Locker in Pier 9
+    createBox(2.2, 2.6, 2.2, 0xf59e0b, -62, 1.3, 62);
+    addBeaconMarker(-62, 0.12, 62, 0xf59e0b, 1.6);
+    interactables.push({
+        id: 'drop_pier9',
+        type: 'deaddrop',
+        pos: new THREE.Vector3(-62, 0, 62),
+        radius: 4.5,
+        label: 'Pier 9 Dead Drop Terminal'
+    });
+
+    // 2. GLASSWORKS YARD (SE: x -35..155, z 55..155)
+    for (let i = 0; i < 6; i++) {
+        const gx = -18 + (i % 3) * 45;
+        const gz = 75 + Math.floor(i / 3) * 52;
+        createBox(16, 10 + (i % 2) * 5, 15, 0xffffff, gx, (10 + (i % 2) * 5) / 2, gz, true, indWinTex);
+        // Glass silo
+        const silo = new THREE.Mesh(
+            new THREE.CylinderGeometry(3.2, 3.2, 14, 14),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, roughness: 0.15 })
+        );
+        silo.position.set(gx + 10, 7, gz - 6);
+        scene.add(silo);
+    }
+    addTreeCluster(12, 102, 1.1);
+    addTreeCluster(95, 102, 1.2);
+
+    // 3. NEON STRIP (CW: x -155..-55, z -155..-55)
+    const neonAccents = [0xe879f9, 0x22d3ee, 0xf43f5e, 0xa855f7];
+    for (let i = 0; i < 8; i++) {
+        const h = 13 + (i % 4) * 5;
+        const nx = -138 + (i % 2) * 48;
+        const nz = -140 + Math.floor(i / 2) * 26;
+        createBox(15, h, 15, 0xffffff, nx, h / 2, nz, true, neonWinTex);
+        createEmissiveBox(15.5, 0.85, 15.5, neonAccents[i % neonAccents.length], nx, 5.2, nz);
+    }
+    addBeaconMarker(-75, 0.12, -85, 0xc084fc, 1.6);
+    interactables.push({
+        id: 'drop_neon',
+        type: 'deaddrop',
+        pos: new THREE.Vector3(-75, 0, -85),
+        radius: 4.5,
+        label: 'Neon Strip Dead Drop Terminal'
+    });
+
+    // 4. MIDTOWN MARKET (Center: x -35..45, z -35..35)
+    createBox(16, 18, 16, 0xffffff, -18, 9, -20, true, hillWinTex);
+    createBox(14, 14, 14, 0xffffff, 26, 7, -18, true, hillWinTex);
+    createBox(15, 12, 15, 0xffffff, -16, 6, 22, true, dockWinTex);
+    createBox(18, 22, 16, 0xffffff, 28, 11, 22, true, hillWinTex);
+    // Plaza fountain
+    const fountain = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.5, 6.2, 1.4, 18),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5 })
+    );
+    fountain.position.set(5, 0.7, 0);
+    scene.add(fountain);
+    addTreeCluster(-4, -12, 1.2);
+    addTreeCluster(14, 12, 1.2);
+
+    // 5. IRONWORKS FOUNDRY (NW: x -35..45, z -155..-55)
+    for (let i = 0; i < 4; i++) {
+        const ix = -15 + (i % 2) * 42;
+        const iz = -132 + Math.floor(i / 2) * 44;
+        createBox(18, 12, 16, 0xffffff, ix, 6, iz, true, indWinTex);
+        createBox(2.4, 22, 2.4, 0x475569, ix + 7, 11, iz - 5);
+        createEmissiveBox(2.6, 0.6, 2.6, 0xf97316, ix + 7, 22.2, iz - 5);
+    }
+
+    // 6. SOVEREIGN HILLS (NE: x 65..155, z -155..35)
+    for (let i = 0; i < 6; i++) {
+        const sx = 82 + (i % 2) * 44;
+        const sz = -138 + Math.floor(i / 2) * 48;
+        createBox(16, 16 + (i % 3) * 4, 16, 0xffffff, sx, (16 + (i % 3) * 4) / 2, sz, true, hillWinTex);
+        createEmissiveBox(16.3, 0.4, 16.3, 0x38bdf8, sx, (16 + (i % 3) * 4), sz);
+        addTreeCluster(sx - 10, sz + 9, 1.35);
+    }
+
+    // Streetlights along main avenues
+    const lampPositions = [
+        [-51, 90], [-51, 20], [-51, -20], [-51, -90],
+        [49, 90], [49, 20], [49, -20], [49, -90],
+        [-90, 39], [-10, 39], [95, 39],
+        [-90, -51], [-10, -51], [95, -51]
+    ];
+    lampPositions.forEach(([lx, lz]) => {
+        createBox(0.35, 6.5, 0.35, 0x475569, lx, 3.25, lz, false);
+        createEmissiveBox(0.9, 0.35, 0.9, 0xfef08a, lx, 6.55, lz);
+    });
+}
+
+function addBeaconMarker(x, y, z, hexColor, radius = 1.6) {
+    const ring = new THREE.Mesh(
+        new THREE.RingGeometry(radius * 0.72, radius, 28),
+        new THREE.MeshBasicMaterial({ color: hexColor, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, y, z);
+    scene.add(ring);
+}
+
+function buildWaypointBeacon() {
+    waypointBeacon = new THREE.Group();
+    const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.4, 2.0, 28),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.15;
+    waypointBeacon.add(outerRing);
+
+    const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 9, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+    );
+    pillar.position.y = 4.5;
+    waypointBeacon.add(pillar);
+
+    waypointBeacon.visible = false;
+    scene.add(waypointBeacon);
+}
+
+function buildPlayerAvatar() {
+    playerGroup = new THREE.Group();
+
+    // Grounded contact shadow disc
+    const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.75, 20),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42 })
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.04;
+    playerGroup.add(shadowDisc);
+
+    const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.54, 1.4, 14),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.55 })
+    );
+    body.position.y = 0.95;
+    body.castShadow = true;
+    playerGroup.add(body);
+
+    const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.37, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 })
+    );
+    head.position.y = 1.92;
+    head.castShadow = true;
+    playerGroup.add(head);
+
+    const pack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.78, 0.36),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    pack.position.set(0, 1.05, -0.44);
+    playerGroup.add(pack);
+
+    playerGroup.position.copy(playerPos);
+    scene.add(playerGroup);
+}
+
+// ----------------------------------------------------------------------------
+// 5. NPC BUYERS, UNDERCOVER NARCS & CITY TRAFFIC
+// ----------------------------------------------------------------------------
+const NPC_NAMES = [
+    'Toby Miller', 'Sasha Lin', 'Rico Morales', 'Chloe Vance', 'Devon Brooks',
+    'Mina Park', 'Jules Carter', 'Omar Hassan', 'Zoe Sterling', 'Viktor K.',
+    'Liam O’Connor', 'Bella Thorne', 'Jaxson Reed', 'Elena Rostova', 'Tariq Ali', 'Nora Chen'
+];
+
+function spawnInitialNPCs() {
+    const spawnZones = [
+        { district: 'pier9', x: -92, z: 94, trait: 'Chill' },
+        { district: 'pier9', x: -76, z: 120, trait: 'Chill' },
+        { district: 'glassworks', x: 24, z: 96, trait: 'Energetic' },
+        { district: 'glassworks', x: 105, z: 118, trait: 'Pure' },
+        { district: 'neon_strip', x: -96, z: -82, trait: 'Energetic' },
+        { district: 'neon_strip', x: -120, z: -115, trait: 'Euphoric' },
+        { district: 'neon_strip', x: -82, z: -124, trait: 'Stealthy' },
+        { district: 'midtown', x: -6, z: 14, trait: 'Euphoric' },
+        { district: 'midtown', x: 18, z: -8, trait: 'Energetic' },
+        { district: 'ironworks', x: 6, z: -96, trait: 'Pure' },
+        { district: 'ironworks', x: 34, z: -118, trait: 'Chill' },
+        { district: 'sovereign', x: 96, z: -78, trait: 'VIP' },
+        { district: 'sovereign', x: 126, z: -102, trait: 'VIP' }
+    ];
+
+    spawnZones.forEach((zone, idx) => {
+        const isUndercover = (idx === 6 || idx === 10);
+        const group = new THREE.Group();
+        const shirtColor = isUndercover ? 0x64748b : [0x38bdf8, 0xf43f5e, 0xc084fc, 0xfbbf24][idx % 4];
+
+        const torso = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.44, 0.5, 1.35, 12),
+            new THREE.MeshStandardMaterial({ color: shirtColor })
+        );
+        torso.position.y = 0.92;
+        torso.castShadow = true;
+        group.add(torso);
+
+        const head = new THREE.Mesh(
+            new THREE.SphereGeometry(0.35, 14, 14),
+            new THREE.MeshStandardMaterial({ color: 0xfed7aa })
+        );
+        head.position.y = 1.85;
+        group.add(head);
+
+        const marker = new THREE.Mesh(
+            new THREE.RingGeometry(0.7, 0.92, 18),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+        );
+        marker.rotation.x = -Math.PI / 2;
+        marker.position.y = 0.06;
+        group.add(marker);
+
+        group.position.set(zone.x, 0, zone.z);
+        scene.add(group);
+
+        npcBuyers.push({
+            id: 'npc_' + idx,
+            name: NPC_NAMES[idx % NPC_NAMES.length],
+            district: zone.district,
+            preferredTrait: zone.trait,
+            loyalty: 35 + (idx * 5) % 50,
+            isUndercover,
+            mesh: group,
+            homePos: new THREE.Vector3(zone.x, 0, zone.z),
+            wanderAngle: Math.random() * Math.PI * 2,
+            cooldown: 0
+        });
+    });
+}
+
+function spawnCityTraffic() {
+    const carConfigs = [
+        { axis: 'z', coord: -45, start: -130, range: 130, speed: 11, color: 0x3b82f6 },
+        { axis: 'z', coord: 55, start: 90, range: 110, speed: 10, color: 0x10b981 },
+        { axis: 'x', coord: 45, start: -60, range: 120, speed: 12, color: 0xf59e0b },
+        { axis: 'x', coord: -45, start: 40, range: 120, speed: 10.5, color: 0xa855f7 }
+    ];
+
+    carConfigs.forEach((c, i) => {
+        const car = new THREE.Group();
+        const body = new THREE.Mesh(
+            new THREE.BoxGeometry(2.3, 1.1, 4.6),
+            new THREE.MeshStandardMaterial({ color: c.color, roughness: 0.35, metalness: 0.45 })
+        );
+        body.position.y = 0.72;
+        body.castShadow = true;
+        car.add(body);
+
+        const cabin = new THREE.Mesh(
+            new THREE.BoxGeometry(1.9, 0.75, 2.2),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.8 })
+        );
+        cabin.position.set(0, 1.55, -0.2);
+        car.add(cabin);
+
+        if (c.axis === 'z') car.position.set(c.coord, 0, c.start);
+        else car.position.set(c.start, 0, c.coord);
+
+        scene.add(car);
+        trafficCars.push({
+            id: 'car_' + i,
+            mesh: car,
+            axis: c.axis,
+            origin: c.start,
+            range: c.range,
+            speed: c.speed,
+            dir: 1
+        });
+    });
+}
+
+// ----------------------------------------------------------------------------
+// 6. ESCALATING 4-TIER POLICE AI (Patrol, Cruiser, Narc Sting, SWAT)
+// ----------------------------------------------------------------------------
+function spawnPolicePatrols() {
+    const patrols = [
+        { type: 'foot', x: -82, z: 75, range: 28, axis: 'z', speed: 3.6 },
+        { type: 'foot', x: -20, z: 10, range: 26, axis: 'x', speed: 3.8 },
+        { type: 'cruiser', x: -45, z: -20, range: 110, axis: 'z', speed: 10.5 },
+        { type: 'cruiser', x: 55, z: 30, range: 110, axis: 'z', speed: 11.0 },
+        { type: 'cruiser', x: 10, z: -45, range: 100, axis: 'x', speed: 10.5 },
+        { type: 'swat', x: 85, z: -65, range: 55, axis: 'x', speed: 6.5 }
+    ];
+
+    patrols.forEach((p, idx) => {
+        const group = new THREE.Group();
+
+        if (p.type === 'cruiser') {
+            const chassis = new THREE.Mesh(
+                new THREE.BoxGeometry(2.3, 1.15, 4.6),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.28 })
+            );
+            chassis.position.y = 0.72;
+            chassis.castShadow = true;
+            group.add(chassis);
+
+            const lightBar = new THREE.Mesh(
+                new THREE.BoxGeometry(1.5, 0.28, 0.45),
+                new THREE.MeshBasicMaterial({ color: 0xef4444 })
+            );
+            lightBar.position.set(0, 1.42, 0);
+            group.add(lightBar);
+        } else {
+            const color = p.type === 'swat' ? 0x1e293b : 0x1d4ed8;
+            const body = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.46, 0.52, 1.45, 12),
+                new THREE.MeshStandardMaterial({ color })
+            );
+            body.position.y = 0.98;
+            body.castShadow = true;
+            group.add(body);
+
+            const cap = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.4, 0.4, 0.26, 12),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a })
+            );
+            cap.position.y = 1.9;
+            group.add(cap);
+        }
+
+        const coneLen = p.type === 'cruiser' ? 16 : 11;
+        const coneGeo = new THREE.ConeGeometry(4.6, coneLen, 16, 1, true);
+        coneGeo.translate(0, -coneLen / 2, 0);
+        coneGeo.rotateX(-Math.PI / 2);
+        const coneMat = new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            transparent: true,
+            opacity: 0.16,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        const visionCone = new THREE.Mesh(coneGeo, coneMat);
+        visionCone.position.y = 0.35;
+        group.add(visionCone);
+
+        group.position.set(p.x, 0, p.z);
+        scene.add(group);
+
+        policeUnits.push({
+            id: 'cop_' + idx,
+            type: p.type,
+            mesh: group,
+            origin: new THREE.Vector3(p.x, 0, p.z),
+            range: p.range,
+            axis: p.axis,
+            speed: p.speed,
+            dir: 1,
+            visionRange: coneLen
+        });
+    });
+}
+
+// ----------------------------------------------------------------------------
+// 7. INPUT HANDLING, WAYPOINT AUTO-WALK & QUICK HOTKEYS
+// ----------------------------------------------------------------------------
+window.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+    keysPressed[key] = true;
+
+    if (e.key === 'Tab') {
+        e.preventDefault();
+        togglePhone();
+    } else if (key === 'e' || e.key === ' ') {
+        if (!isAnyModalOpen() && currentInteractTarget) {
+            e.preventDefault();
+            triggerInteraction();
+        }
+    } else if (key === '1' && !isAnyModalOpen()) {
+        openLabModal();
+    } else if (key === '2' && !isAnyModalOpen()) {
+        togglePhone();
+        switchPhoneTab('dealers');
+    } else if (key === '3' && !isAnyModalOpen()) {
+        togglePhone();
+        switchPhoneTab('map');
+    } else if (key === '4' && !isAnyModalOpen()) {
+        togglePhone();
+        switchPhoneTab('launder');
+    } else if (e.key === 'Escape') {
+        closeDealModal();
+        closeLabModal();
+        closeGuideModal();
+        document.getElementById('phone-modal').classList.add('hidden');
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keysPressed[e.key.toLowerCase()] = false;
+});
+
+function bindTouchBtn(id, keyName) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); waypointPos = null; keysPressed[keyName] = true; });
+    el.addEventListener('touchend', (e) => { e.preventDefault(); keysPressed[keyName] = false; });
+}
+bindTouchBtn('touch-up', 'w');
+bindTouchBtn('touch-down', 's');
+bindTouchBtn('touch-left', 'a');
+bindTouchBtn('touch-right', 'd');
+
+function isAnyModalOpen() {
+    return !document.getElementById('deal-modal').classList.contains('hidden') ||
+           !document.getElementById('lab-modal').classList.contains('hidden') ||
+           !document.getElementById('phone-modal').classList.contains('hidden') ||
+           !document.getElementById('guide-modal').classList.contains('hidden');
+}
+
+function setWaypoint(x, z, label = 'Waypoint set') {
+    waypointPos = new THREE.Vector3(
+        Math.max(-WORLD_HALF + 8, Math.min(WORLD_HALF - 8, x)),
+        0,
+        Math.max(-WORLD_HALF + 8, Math.min(WORLD_HALF - 8, z))
+    );
+    if (waypointBeacon) {
+        waypointBeacon.position.copy(waypointPos);
+        waypointBeacon.visible = true;
+    }
+    document.getElementById('btn-cancel-waypoint').classList.remove('hidden');
+    showToast(label, 'sky');
+}
+
+function clearWaypoint() {
+    waypointPos = null;
+    if (waypointBeacon) waypointBeacon.visible = false;
+    document.getElementById('btn-cancel-waypoint').classList.add('hidden');
+}
+
+function openGuideModal() { document.getElementById('guide-modal').classList.remove('hidden'); }
+function closeGuideModal() { document.getElementById('guide-modal').classList.add('hidden'); }
+
+// ----------------------------------------------------------------------------
+// 8. NEXT-STEP OBJECTIVE TRACKER & INTERACTIONS
+// ----------------------------------------------------------------------------
+function computeNextObjective() {
+    const hasReadyCrop = state.growSlots.some(s => s.ready);
+    const hasPackaged = state.packaged.length > 0 && state.packaged.some(p => p.qty > 0);
+    const hasFront = state.fronts.some(f => f.owned);
+
+    if (hasReadyCrop) {
+        return { step: 1, text: 'Harvest ready crops in Safehouse Lab', target: { x: -105, z: 80 } };
+    }
+    if (!hasPackaged) {
+        return { step: 2, text: 'Mix & package strains at Safehouse Lab', target: { x: -105, z: 80 } };
+    }
+    if (state.cash < 500) {
+        const buyer = npcBuyers.find(n => !n.isUndercover) || npcBuyers[0];
+        return { step: 3, text: `Sell packaged units to ${buyer.name} or complete a Dead Drop`, target: buyer.mesh.position };
+    }
+    if (!hasFront) {
+        return { step: 4, text: 'Buy a Laundering Front in Burner Phone [4]', target: { x: -105, z: 80 } };
+    }
+    return { step: 5, text: 'Expand Crew, unlock Sovereign Hills & scale Fronts', target: { x: 110, z: -65 } };
+}
+
+function guideToNextObjective() {
+    const obj = computeNextObjective();
+    setWaypoint(obj.target.x, obj.target.z, `Guiding: ${obj.text}`);
+}
+
+function triggerInteraction() {
+    if (!currentInteractTarget) return;
+    if (currentInteractTarget.type === 'safehouse') {
+        openLabModal();
+    } else if (currentInteractTarget.type === 'npc') {
+        openDealModal(currentInteractTarget.npc);
+    } else if (currentInteractTarget.type === 'deaddrop') {
+        togglePhone();
+        switchPhoneTab('orders');
+    }
+}
+
+function openDealModal(npc) {
+    if (state.packaged.length === 0) {
+        showToast('No packaged product! Craft & bag strains in the Safehouse Lab first.', 'rose');
+        AudioEngine.alert();
+        return;
+    }
+    activeDealNpc = npc;
+    document.getElementById('deal-npc-name').textContent = npc.name;
+    const distObj = getCurrentDistrict();
+    document.getElementById('deal-npc-badge').textContent = `${distObj.name} Buyer`;
+    document.getElementById('deal-npc-info').textContent = `Loyalty: ${npc.loyalty}% • Prefers: ${npc.preferredTrait}`;
+
+    const scannerLv = state.upgrades.find(u => u.id === 'scanner').level;
+    const suspBox = document.getElementById('deal-suspicion-text');
+    if (npc.isUndercover && scannerLv >= 2) {
+        suspBox.textContent = '⚠️ WIRE DETECTED (UNDERCOVER NARC!)';
+        suspBox.className = 'mono text-xs font-bold text-rose-400';
+    } else if (npc.isUndercover) {
+        suspBox.textContent = 'Asking weird questions... (High Risk)';
+        suspBox.className = 'mono text-xs font-bold text-amber-400';
+    } else {
+        suspBox.textContent = 'Chill & Ready to Buy (Low Risk)';
+        suspBox.className = 'mono text-xs font-bold text-emerald-400';
+    }
+
+    const select = document.getElementById('deal-product-select');
+    select.innerHTML = '';
+    state.packaged.forEach((pkg, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = `${pkg.name} [${pkg.trait}] — ${pkg.qty} avail ($${pkg.unitValue} base)`;
+        select.appendChild(opt);
+    });
+
+    delete document.getElementById('deal-price-slider').dataset.touched;
+    updateDealCalculations();
+    document.getElementById('deal-modal').classList.remove('hidden');
+}
+
+function closeDealModal() {
+    document.getElementById('deal-modal').classList.add('hidden');
+    activeDealNpc = null;
+}
+
+function updateDealCalculations() {
+    if (!activeDealNpc) return;
+    const pkgIdx = parseInt(document.getElementById('deal-product-select').value);
+    const pkg = state.packaged[pkgIdx];
+    if (!pkg) return;
+
+    const qtySlider = document.getElementById('deal-qty-slider');
+    qtySlider.max = Math.min(10, pkg.qty);
+    if (parseInt(qtySlider.value) > pkg.qty) qtySlider.value = pkg.qty;
+    const qty = parseInt(qtySlider.value);
+
+    const dist = getCurrentDistrict();
+    const isNight = isNightTime();
+    const traitBonus = (pkg.trait === activeDealNpc.preferredTrait) ? 1.25 : 1.0;
+    const recommendedPrice = Math.round(pkg.unitValue * dist.priceMult * traitBonus * (isNight ? 1.15 : 1.0));
+
+    const priceSlider = document.getElementById('deal-price-slider');
+    priceSlider.max = Math.max(250, recommendedPrice * 2);
+    if (!priceSlider.dataset.touched) {
+        priceSlider.value = recommendedPrice;
+    }
+    const askPrice = parseInt(priceSlider.value);
+
+    document.getElementById('deal-qty-val').textContent = qty;
+    document.getElementById('deal-price-val').textContent = `$${askPrice}`;
+    document.getElementById('deal-total').textContent = `$${qty * askPrice}`;
+
+    const ratio = askPrice / Math.max(1, recommendedPrice);
+    let odds = Math.round(100 - (ratio - 1.0) * 140 + (activeDealNpc.loyalty * 0.25));
+    odds = Math.max(5, Math.min(99, odds));
+
+    const oddsEl = document.getElementById('deal-odds');
+    oddsEl.textContent = `${odds}%`;
+    oddsEl.className = odds >= 70 ? 'mono text-lg font-black text-emerald-400' :
+                       odds >= 40 ? 'mono text-lg font-black text-amber-400' :
+                                    'mono text-lg font-black text-rose-500';
+}
+
+document.getElementById('deal-price-slider').addEventListener('input', function() {
+    this.dataset.touched = '1';
+});
+
+function executeStreetDeal() {
+    if (!activeDealNpc) return;
+    const pkgIdx = parseInt(document.getElementById('deal-product-select').value);
+    const pkg = state.packaged[pkgIdx];
+    const qty = parseInt(document.getElementById('deal-qty-slider').value);
+    const askPrice = parseInt(document.getElementById('deal-price-slider').value);
+    const odds = parseInt(document.getElementById('deal-odds').textContent);
+
+    if (activeDealNpc.isUndercover) {
+        state.heat = Math.min(100, state.heat + 35);
+        AudioEngine.alert();
+        showToast(`BUSTED! ${activeDealNpc.name} was undercover! +35 Heat!`, 'rose');
+        activeDealNpc.cooldown = 45;
+        closeDealModal();
+        updateHUD();
+        return;
+    }
+
+    if (Math.random() * 100 <= odds) {
+        const payout = qty * askPrice;
+        state.cash += payout;
+        state.rep += Math.ceil(qty * 4);
+        activeDealNpc.loyalty = Math.min(100, activeDealNpc.loyalty + 8);
+        activeDealNpc.cooldown = 25;
+        state.heat = Math.min(100, state.heat + (isNightTime() ? 2 : 5));
+
+        pkg.qty -= qty;
+        if (pkg.qty <= 0) state.packaged.splice(pkgIdx, 1);
+
+        AudioEngine.cash();
+        showToast(`Sold ${qty}x ${pkg.name} to ${activeDealNpc.name} for $${payout}!`, 'emerald');
+    } else {
+        state.heat = Math.min(100, state.heat + 4);
+        activeDealNpc.cooldown = 18;
+        AudioEngine.alert();
+        showToast(`${activeDealNpc.name} passed on the price!`, 'amber');
+    }
+
+    closeDealModal();
+    updateHUD();
+}
+
+// ----------------------------------------------------------------------------
+// 9. SAFEHOUSE LAB, BATCH ACTIONS & STRAIN MIXER
+// ----------------------------------------------------------------------------
+function openLabModal() {
+    renderLabModal();
+    document.getElementById('lab-modal').classList.remove('hidden');
+}
+
+function closeLabModal() {
+    document.getElementById('lab-modal').classList.add('hidden');
+}
+
+function plantAllEmptyPots() {
+    let planted = 0;
+    for (const slot of state.growSlots) {
+        if (!slot.seedId) {
+            const seed = SEEDS.find(s => (state.seeds[s.id] || 0) > 0);
+            if (!seed) break;
+            state.seeds[seed.id]--;
+            slot.seedId = seed.id;
+            slot.progress = 0;
+            slot.ready = false;
+            planted++;
+        }
+    }
+    if (planted > 0) {
+        AudioEngine.craft();
+        showToast(`Planted ${planted} grow pot(s).`, 'emerald');
+    } else {
+        showToast('No empty pots or no seeds available.', 'amber');
+    }
+    renderLabModal();
+}
+
+function harvestAllReadyPots() {
+    const lightsLv = state.upgrades.find(u => u.id === 'lights').level;
+    let totalHarvested = 0;
+    let count = 0;
+
+    state.growSlots.forEach(slot => {
+        if (slot.ready && slot.seedId) {
+            const seed = SEEDS.find(s => s.id === slot.seedId);
+            const amt = Math.round(seed.baseYield * (1 + (lightsLv - 1) * 0.2));
+            state.rawHarvest[seed.id] = (state.rawHarvest[seed.id] || 0) + amt;
+            totalHarvested += amt;
+            count++;
+            slot.seedId = null;
+            slot.progress = 0;
+            slot.ready = false;
+        }
+    });
+
+    if (count > 0) {
+        AudioEngine.craft();
+        showToast(`Harvested ${totalHarvested}g across ${count} pot(s)!`, 'emerald');
+    } else {
+        showToast('No crops ready to harvest yet.', 'amber');
+    }
+    renderLabModal();
+}
+
+function quickCraftBestAvailable() {
+    // Pick highest-value base with >= 5g
+    const candidate = [...SEEDS].reverse().find(s => (state.rawHarvest[s.id] || 0) >= 5);
+    if (!candidate) {
+        showToast('Need at least 5g raw harvest to auto-mix.', 'rose');
+        return;
+    }
+    document.getElementById('mix-base-select').value = candidate.id;
+    const mod = [...MODIFIERS].reverse().find(m => m.id !== 'none' && (state.modifiers[m.id] || 0) > 0) || MODIFIERS[0];
+    document.getElementById('mix-mod-select').value = mod.id;
+    previewMixResult();
+    craftAndPackageStrain();
+}
+
+function renderLabModal() {
+    const lightsLv = state.upgrades.find(u => u.id === 'lights').level;
+    const pressLv = state.upgrades.find(u => u.id === 'press').level;
+    document.getElementById('lab-equipment-bonus').textContent =
+        `Lights Lv.${lightsLv} (+${(lightsLv - 1) * 20}% Yield) • Press Lv.${pressLv} (+${(pressLv - 1) * 15}% Value)`;
+
+    const slotsGrid = document.getElementById('grow-slots-grid');
+    slotsGrid.innerHTML = '';
+    state.growSlots.forEach((slot) => {
+        const card = document.createElement('div');
+        card.className = 'bg-slate-800/80 border border-slate-700 rounded-xl p-2.5 flex flex-col justify-between';
+
+        if (!slot.seedId) {
+            const availSeeds = SEEDS.filter(s => (state.seeds[s.id] || 0) > 0);
+            const opts = availSeeds.map(s =>
+                `<button onclick="plantSeed(${slot.id}, '${s.id}')" class="w-full text-left text-[10px] bg-slate-900 hover:bg-emerald-900/50 border border-slate-700 px-2 py-1 rounded mb-1 flex justify-between">
+                    <span class="truncate">🌱 ${s.name.split(' ')[0]}</span>
+                    <span class="mono text-emerald-400">x${state.seeds[s.id]}</span>
+                </button>`
+            ).join('') || `<div class="text-[10px] text-slate-500 italic py-2">No seeds</div>`;
+
+            card.innerHTML = `<div class="text-[11px] font-bold text-slate-400 mb-1.5">Pot #${slot.id + 1}</div><div>${opts}</div>`;
+        } else {
+            const seed = SEEDS.find(s => s.id === slot.seedId);
+            const pct = Math.min(100, Math.floor(slot.progress));
+            card.innerHTML = `
+                <div>
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[11px] font-bold text-white truncate">${seed.name}</span>
+                        <span class="mono text-[10px] ${slot.ready ? 'text-emerald-400 font-bold' : 'text-slate-400'}">${pct}%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden mb-2">
+                        <div class="h-full bg-emerald-500 transition-all" style="width: ${pct}%"></div>
+                    </div>
+                </div>
+                ${slot.ready
+                    ? `<button onclick="harvestSlot(${slot.id})" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold py-1 rounded-lg">✂️ Harvest</button>`
+                    : `<div class="text-[10px] text-center text-slate-400 py-0.5">Growing...</div>`
+                }
+            `;
+        }
+        slotsGrid.appendChild(card);
+    });
+
+    const baseSel = document.getElementById('mix-base-select');
+    const prevBase = baseSel.value;
+    baseSel.innerHTML = '';
+    SEEDS.forEach(s => {
+        const amt = state.rawHarvest[s.id] || 0;
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = `${s.name} (${amt}g raw)`;
+        baseSel.appendChild(opt);
+    });
+    if (prevBase) baseSel.value = prevBase;
+
+    const modSel = document.getElementById('mix-mod-select');
+    const prevMod = modSel.value;
+    modSel.innerHTML = '';
+    MODIFIERS.forEach(m => {
+        const amt = m.id === 'none' ? '∞' : (state.modifiers[m.id] || 0);
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = `${m.name} (${amt})`;
+        modSel.appendChild(opt);
+    });
+    if (prevMod) modSel.value = prevMod;
+    previewMixResult();
+
+    const storeGrid = document.getElementById('supply-store-grid');
+    storeGrid.innerHTML = '';
+    SEEDS.forEach(s => {
+        const btn = document.createElement('button');
+        btn.className = 'bg-slate-800/70 hover:bg-slate-800 border border-slate-700 p-2 rounded-xl text-left transition';
+        btn.onclick = () => buySeed(s.id);
+        btn.innerHTML = `
+            <div class="flex justify-between items-center">
+                <span class="text-[11px] font-bold text-emerald-300 truncate">🌱 ${s.name}</span>
+                <span class="mono text-[11px] font-bold text-white">$${s.seedCost}</span>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${s.trait} • Owned: ${state.seeds[s.id] || 0}</div>
+        `;
+        storeGrid.appendChild(btn);
+    });
+
+    MODIFIERS.filter(m => m.id !== 'none').forEach(m => {
+        const btn = document.createElement('button');
+        btn.className = 'bg-slate-800/70 hover:bg-slate-800 border border-slate-700 p-2 rounded-xl text-left transition';
+        btn.onclick = () => buyModifier(m.id);
+        btn.innerHTML = `
+            <div class="flex justify-between items-center">
+                <span class="text-[11px] font-bold text-purple-300 truncate">🧪 ${m.name}</span>
+                <span class="mono text-[11px] font-bold text-white">$${m.cost}</span>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">x${m.mult} ${m.bonusTrait} • Owned: ${state.modifiers[m.id] || 0}</div>
+        `;
+        storeGrid.appendChild(btn);
+    });
+}
+
+function plantSeed(slotId, seedId) {
+    if ((state.seeds[seedId] || 0) <= 0) return;
+    state.seeds[seedId]--;
+    const slot = state.growSlots.find(s => s.id === slotId);
+    slot.seedId = seedId;
+    slot.progress = 0;
+    slot.ready = false;
+    AudioEngine.craft();
+    renderLabModal();
+}
+
+function harvestSlot(slotId) {
+    const slot = state.growSlots.find(s => s.id === slotId);
+    if (!slot || !slot.ready) return;
+    const seed = SEEDS.find(s => s.id === slot.seedId);
+    const lightsLv = state.upgrades.find(u => u.id === 'lights').level;
+    const yieldAmt = Math.round(seed.baseYield * (1 + (lightsLv - 1) * 0.2));
+
+    state.rawHarvest[seed.id] = (state.rawHarvest[seed.id] || 0) + yieldAmt;
+    slot.seedId = null;
+    slot.progress = 0;
+    slot.ready = false;
+    AudioEngine.craft();
+    showToast(`Harvested ${yieldAmt}g of ${seed.name}!`, 'emerald');
+    renderLabModal();
+}
+
+function previewMixResult() {
+    const baseId = document.getElementById('mix-base-select').value;
+    const modId = document.getElementById('mix-mod-select').value;
+    const seed = SEEDS.find(s => s.id === baseId);
+    const mod = MODIFIERS.find(m => m.id === modId);
+    if (!seed || !mod) return;
+
+    const pressLv = state.upgrades.find(u => u.id === 'press').level;
+    const estVal = Math.round(seed.basePrice * mod.mult * (1 + (pressLv - 1) * 0.15));
+    const finalTrait = mod.id === 'none' ? seed.trait : mod.bonusTrait;
+
+    document.getElementById('mix-preview-stats').innerHTML =
+        `Recipe: <strong class="text-white">5g ${seed.name} + 1 ${mod.name}</strong> → <strong class="text-emerald-400">5 Packaged ($${estVal}/u • ${finalTrait})</strong>`;
+}
+
+function craftAndPackageStrain() {
+    const baseId = document.getElementById('mix-base-select').value;
+    const modId = document.getElementById('mix-mod-select').value;
+    const seed = SEEDS.find(s => s.id === baseId);
+    const mod = MODIFIERS.find(m => m.id === modId);
+
+    if ((state.rawHarvest[baseId] || 0) < 5) {
+        showToast('Need at least 5g raw harvest to mix & bag!', 'rose');
+        return;
+    }
+    if (mod.id !== 'none' && (state.modifiers[modId] || 0) < 1) {
+        showToast(`Out of ${mod.name}!`, 'rose');
+        return;
+    }
+
+    state.rawHarvest[baseId] -= 5;
+    if (mod.id !== 'none') state.modifiers[modId] -= 1;
+
+    const pressLv = state.upgrades.find(u => u.id === 'press').level;
+    const unitValue = Math.round(seed.basePrice * mod.mult * (1 + (pressLv - 1) * 0.15));
+    const finalTrait = mod.id === 'none' ? seed.trait : mod.bonusTrait;
+    const customInput = document.getElementById('mix-custom-name').value.trim();
+    const strainName = customInput || (mod.id === 'none' ? seed.name : `${seed.name.split(' ')[0]} ${mod.bonusTrait}`);
+
+    const existing = state.packaged.find(p => p.name === strainName && p.unitValue === unitValue);
+    if (existing) existing.qty += 5;
+    else state.packaged.push({ id: 'pkg_' + Date.now(), name: strainName, baseId, trait: finalTrait, qty: 5, unitValue });
+
+    document.getElementById('mix-custom-name').value = '';
+    AudioEngine.craft();
+    showToast(`Packaged 5x "${strainName}" ($${unitValue}/u)!`, 'purple');
+    renderLabModal();
+    updateHUD();
+}
+
+function buySeed(seedId) {
+    const seed = SEEDS.find(s => s.id === seedId);
+    if (state.cash < seed.seedCost) { showToast('Not enough Dirty Cash!', 'rose'); return; }
+    state.cash -= seed.seedCost;
+    state.seeds[seedId] = (state.seeds[seedId] || 0) + 1;
+    AudioEngine.cash();
+    renderLabModal();
+    updateHUD();
+}
+
+function buyModifier(modId) {
+    const mod = MODIFIERS.find(m => m.id === modId);
+    if (state.cash < mod.cost) { showToast('Not enough Dirty Cash!', 'rose'); return; }
+    state.cash -= mod.cost;
+    state.modifiers[modId] = (state.modifiers[modId] || 0) + 1;
+    AudioEngine.cash();
+    renderLabModal();
+    updateHUD();
+}
+
+// ----------------------------------------------------------------------------
+// 10. BURNER PHONE APPS (Auto-Front Dealers, 6-District Map, Fronts, Gear)
+// ----------------------------------------------------------------------------
+function togglePhone() {
+    const modal = document.getElementById('phone-modal');
+    const willOpen = modal.classList.contains('hidden');
+    if (willOpen) {
+        closeDealModal();
+        closeLabModal();
+        closeGuideModal();
+        renderPhoneContent();
+        modal.classList.remove('hidden');
+        AudioEngine.notify();
+    } else {
+        modal.classList.add('hidden');
+    }
+}
+
+function switchPhoneTab(tabName) {
+    state.activePhoneTab = tabName;
+    ['orders', 'dealers', 'map', 'launder', 'upgrades'].forEach(t => {
+        const btn = document.getElementById('tab-' + t);
+        btn.className = (t === tabName)
+            ? 'py-2.5 text-center border-b-2 border-emerald-500 text-emerald-400 bg-slate-900/60'
+            : 'py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-white';
+    });
+    renderPhoneContent();
+}
+
+function renderPhoneContent() {
+    const container = document.getElementById('phone-content');
+    const tab = state.activePhoneTab;
+
+    if (tab === 'orders') {
+        let html = `<div class="bg-slate-800/60 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">Fulfill dead-drop contracts from your packaged stash for bonus cash and Street Rep.</div>`;
+        if (state.deadDrops.length === 0) {
+            html += `<div class="text-center text-slate-500 text-xs py-8">No active drops right now — new orders arrive automatically.</div>`;
+        } else {
+            state.deadDrops.forEach((dd, idx) => {
+                html += `
+                    <div class="bg-slate-800/90 border border-slate-700 p-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-bold text-white text-sm">${dd.client}</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">${dd.district}</span>
+                            </div>
+                            <div class="text-xs text-slate-300 mt-1">Needs: <strong class="text-emerald-400">${dd.qty}x Units</strong> (${dd.strainReq})</div>
+                            <div class="mono text-[11px] text-amber-400 mt-0.5">Payout: $${dd.payout} + 25 Rep</div>
+                        </div>
+                        <button onclick="fulfillDeadDrop(${idx})" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-lg shrink-0">📦 Fulfill</button>
+                    </div>
+                `;
+            });
+        }
+        container.innerHTML = html;
+
+    } else if (tab === 'dealers') {
+        let html = `<div class="bg-slate-800/60 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">Assign turf, enable <strong class="text-emerald-400">Auto-Front</strong> to restock automatically when stock runs low, and promote Lieutenants.</div>`;
+        state.dealers.forEach((d, idx) => {
+            const distObj = DISTRICTS.find(dist => dist.id === d.district);
+            if (!d.hired) {
+                html += `
+                    <div class="bg-slate-800/80 border border-slate-700 p-3.5 rounded-xl flex items-center justify-between gap-3">
+                        <div>
+                            <div class="font-bold text-white text-sm">${d.name}</div>
+                            <div class="text-xs text-slate-400">Turf: ${distObj.name} • Cut: ${d.cut}%</div>
+                            <div class="mono text-[11px] text-slate-300 mt-1">Stealth: ${d.stealth} | Speed: ${d.speed} | Cap: ${d.capacity}u</div>
+                        </div>
+                        <button onclick="hireDealer(${idx})" class="bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg shrink-0">Hire ($${d.hireCost})</button>
+                    </div>
+                `;
+            } else {
+                const isLt = d.rank === 'Lieutenant';
+                html += `
+                    <div class="bg-slate-800/90 border ${d.busted ? 'border-rose-500' : 'border-slate-700'} p-3.5 rounded-xl space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-white text-sm">${d.name}</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded ${isLt ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-700 text-slate-300'}">${d.rank}</span>
+                                    ${d.busted ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white">BUSTED</span>' : ''}
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">
+                                    Turf: <strong class="text-slate-200">${distObj.name}</strong> • Cut: ${d.cut}% • Heat: <span class="text-rose-400">${Math.round(d.heat)}%</span>
+                                </div>
+                            </div>
+                            <div class="text-right mono">
+                                <div class="text-xs font-bold text-emerald-400">Stock: ${d.stock}/${d.capacity}u</div>
+                                <div class="text-[10px] text-slate-400">${d.strainName} ($${d.unitPrice}/u)</div>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/60">
+                            ${d.busted
+                                ? `<button onclick="bailDealer(${idx})" class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg">⚖️ Bail ($400)</button>`
+                                : `<button onclick="supplyDealer(${idx})" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg">📦 Front +5</button>`
+                            }
+                            <button onclick="toggleDealerAutoFront(${idx})" class="${d.autoFront ? 'bg-emerald-900/70 text-emerald-300 border-emerald-500/50' : 'bg-slate-700 text-slate-300 border-slate-600'} border text-xs font-bold px-3 py-1.5 rounded-lg">
+                                🤖 Auto-Front: ${d.autoFront ? 'ON' : 'OFF'}
+                            </button>
+                            ${!isLt && !d.busted ? `<button onclick="promoteDealer(${idx})" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg">⭐ Lieutenant ($800)</button>` : ''}
+                            <button onclick="cycleDealerTurf(${idx})" class="bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg">🔄 Turf</button>
+                        </div>
+                    </div>
+                `;
+            }
+        });
+        container.innerHTML = html;
+
+    } else if (tab === 'map') {
+        let html = `<div class="bg-slate-800/60 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">Six districts across <strong class="text-white">Port Vance</strong>. Set a radar waypoint or fast-travel to unlocked neighborhoods.</div>`;
+        DISTRICTS.forEach(d => {
+            const unlocked = state.rep >= d.unlockRep;
+            html += `
+                <div class="bg-slate-800/90 border ${unlocked ? 'border-slate-700' : 'border-slate-800 opacity-70'} p-3.5 rounded-xl flex items-center justify-between gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-black text-sm" style="color:${d.color}">${d.name}</span>
+                            <span class="mono text-[10px] px-2 py-0.5 rounded bg-slate-900 text-slate-300">Price x${d.priceMult}</span>
+                            <span class="mono text-[10px] px-2 py-0.5 rounded bg-rose-950 text-rose-300">PD Lv.${d.policeDensity}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">${d.desc}</p>
+                    </div>
+                    ${unlocked
+                        ? `<button onclick="fastTravelDistrict('${d.id}')" class="bg-slate-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-lg shrink-0 transition">📍 Travel</button>`
+                        : `<div class="text-right shrink-0 mono text-xs text-amber-400 font-bold">🔒 ${d.unlockRep} Rep</div>`
+                    }
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+
+    } else if (tab === 'launder') {
+        let html = `<div class="bg-slate-800/60 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">Front businesses steadily convert <strong class="text-emerald-400">Dirty Cash</strong> into <strong class="text-sky-400">Clean Bank</strong> funds.</div>`;
+        state.fronts.forEach((f, idx) => {
+            html += `
+                <div class="bg-slate-800/90 border border-slate-700 p-3.5 rounded-xl flex items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-white text-sm">${f.name}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded bg-slate-900 text-slate-400">${f.district}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">${f.desc}</p>
+                        <div class="mono text-[11px] text-sky-400 mt-1">Launders $${f.ratePerMin}/min</div>
+                    </div>
+                    ${f.owned
+                        ? `<span class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold shrink-0">ACTIVE</span>`
+                        : `<button onclick="buyFront(${idx})" class="bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg shrink-0">Buy ($${f.buyCost})</button>`
+                    }
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+
+    } else if (tab === 'upgrades') {
+        let html = `<div class="bg-slate-800/60 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">Equipment upgrades use <strong class="text-sky-400">Clean Bank</strong> funds.</div>`;
+        state.upgrades.forEach((u, idx) => {
+            const cost = u.baseCost * u.level;
+            const maxed = u.level >= u.maxLevel;
+            html += `
+                <div class="bg-slate-800/90 border border-slate-700 p-3.5 rounded-xl flex items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-white text-sm">${u.name}</span>
+                            <span class="mono text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">Lv.${u.level}/${u.maxLevel}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1">${u.desc}</p>
+                    </div>
+                    ${maxed
+                        ? `<span class="text-xs font-bold text-emerald-400 shrink-0">MAXED</span>`
+                        : `<button onclick="buyUpgrade(${idx})" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg shrink-0">Upgrade ($${cost})</button>`
+                    }
+                </div>
+            `;
+        });
+        container.innerHTML = html;
+    }
+}
+
+function fulfillDeadDrop(idx) {
+    const dd = state.deadDrops[idx];
+    if (!dd) return;
+    const matchIdx = state.packaged.findIndex(p => p.qty >= dd.qty && (dd.strainReq === 'Any' || p.trait === dd.strainReq));
+    if (matchIdx === -1) {
+        showToast(`Need ${dd.qty}x packaged units (${dd.strainReq})!`, 'rose');
+        AudioEngine.alert();
+        return;
+    }
+    state.packaged[matchIdx].qty -= dd.qty;
+    if (state.packaged[matchIdx].qty <= 0) state.packaged.splice(matchIdx, 1);
+    state.cash += dd.payout;
+    state.rep += 25;
+    state.deadDrops.splice(idx, 1);
+    AudioEngine.cash();
+    showToast(`Drop completed! +$${dd.payout} & +25 Rep`, 'emerald');
+    renderPhoneContent();
+    updateHUD();
+}
+
+function hireDealer(idx) {
+    const d = state.dealers[idx];
+    if (state.cash < d.hireCost) { showToast('Not enough Dirty Cash!', 'rose'); return; }
+    state.cash -= d.hireCost;
+    d.hired = true;
+    AudioEngine.cash();
+    showToast(`Hired ${d.name}!`, 'emerald');
+    renderPhoneContent();
+    updateHUD();
+}
+
+function supplyDealer(idx, silent = false) {
+    const d = state.dealers[idx];
+    if (state.packaged.length === 0) {
+        if (!silent) showToast('No packaged product in stash to front!', 'rose');
+        return false;
+    }
+    const pkg = state.packaged[0];
+    const transfer = Math.min(5, pkg.qty, d.capacity - d.stock);
+    if (transfer <= 0) {
+        if (!silent) showToast('Dealer stock is full!', 'amber');
+        return false;
+    }
+    pkg.qty -= transfer;
+    if (pkg.qty <= 0) state.packaged.shift();
+
+    d.stock += transfer;
+    d.strainName = pkg.name;
+    const distObj = DISTRICTS.find(dist => dist.id === d.district);
+    d.unitPrice = Math.round(pkg.unitValue * distObj.priceMult);
+
+    if (!silent) {
+        AudioEngine.craft();
+        showToast(`Fronted ${transfer}x ${pkg.name} to ${d.name}.`, 'emerald');
+        renderPhoneContent();
+    }
+    updateHUD();
+    return true;
+}
+
+function toggleDealerAutoFront(idx) {
+    const d = state.dealers[idx];
+    d.autoFront = !d.autoFront;
+    renderPhoneContent();
+}
+
+function promoteDealer(idx) {
+    const d = state.dealers[idx];
+    if (state.cash < 800) { showToast('Need $800 Dirty Cash!', 'rose'); return; }
+    state.cash -= 800;
+    d.rank = 'Lieutenant';
+    d.speed += 25;
+    d.stealth += 15;
+    d.capacity += 20;
+    AudioEngine.cash();
+    showToast(`${d.name} promoted to Lieutenant!`, 'amber');
+    renderPhoneContent();
+    updateHUD();
+}
+
+function bailDealer(idx) {
+    const d = state.dealers[idx];
+    if (state.cash < 400) { showToast('Need $400 cash for bail!', 'rose'); return; }
+    state.cash -= 400;
+    d.busted = false;
+    d.heat = 10;
+    AudioEngine.cash();
+    showToast(`Bailed out ${d.name}!`, 'emerald');
+    renderPhoneContent();
+    updateHUD();
+}
+
+function cycleDealerTurf(idx) {
+    const d = state.dealers[idx];
+    const unlocked = DISTRICTS.filter(dist => state.rep >= dist.unlockRep);
+    const curPos = unlocked.findIndex(u => u.id === d.district);
+    d.district = unlocked[(curPos + 1) % unlocked.length].id;
+    renderPhoneContent();
+}
+
+function fastTravelDistrict(distId) {
+    const distObj = DISTRICTS.find(d => d.id === distId);
+    if (!distObj) return;
+    clearWaypoint();
+    playerPos.set(distObj.center.x, 0, distObj.center.z);
+    playerGroup.position.copy(playerPos);
+    togglePhone();
+    showToast(`Arrived in ${distObj.name}.`, 'sky');
+}
+
+function buyFront(idx) {
+    const f = state.fronts[idx];
+    if (state.cash < f.buyCost) { showToast('Not enough Dirty Cash!', 'rose'); return; }
+    state.cash -= f.buyCost;
+    f.owned = true;
+    AudioEngine.cash();
+    showToast(`Acquired ${f.name}!`, 'sky');
+    renderPhoneContent();
+    updateHUD();
+}
+
+function buyUpgrade(idx) {
+    const u = state.upgrades[idx];
+    const cost = u.baseCost * u.level;
+    if (state.bank < cost) { showToast('Not enough Clean Bank funds!', 'rose'); return; }
+    state.bank -= cost;
+    u.level++;
+    AudioEngine.cash();
+    showToast(`Upgraded ${u.name} to Lv.${u.level}!`, 'amber');
+    renderPhoneContent();
+    updateHUD();
+}
+
+// ----------------------------------------------------------------------------
+// 11. SIMULATION TICK & INTERACTIVE MINIMAP RADAR
+// ----------------------------------------------------------------------------
+let simAccumulator = 0;
+
+function updateSimulation(dt) {
+    simAccumulator += dt;
+    if (simAccumulator < 1.0) return;
+    const step = simAccumulator;
+    simAccumulator = 0;
+
+    state.timeMinutes = (state.timeMinutes + step * 4) % 1440;
+    if (state.timeMinutes < 4) state.day++;
+
+    const lightsLv = state.upgrades.find(u => u.id === 'lights').level;
+    const speedMult = 1 + (lightsLv - 1) * 0.25;
+    state.growSlots.forEach(slot => {
+        if (slot.seedId && !slot.ready) {
+            const seed = SEEDS.find(s => s.id === slot.seedId);
+            slot.progress += (100 / seed.growTime) * speedMult * step;
+            if (slot.progress >= 100) {
+                slot.progress = 100;
+                slot.ready = true;
+                showToast(`Crop ready to harvest: ${seed.name}!`, 'emerald');
+            }
+        }
+    });
+
+    state.dealers.forEach((d, idx) => {
+        if (!d.hired || d.busted) return;
+        if (d.autoFront && d.stock <= 2) {
+            supplyDealer(idx, true);
+        }
+        if (d.stock <= 0) return;
+
+        const ltBonus = d.rank === 'Lieutenant' ? 1.35 : 1.0;
+        if (Math.random() < (d.speed / 100) * 0.16 * ltBonus * step) {
+            d.stock -= 1;
+            const playerTake = Math.round(d.unitPrice * (1 - d.cut / 100));
+            state.cash += playerTake;
+            state.rep += 2;
+            d.earnings += playerTake;
+            const heatMult = d.rank === 'Lieutenant' ? 0.65 : 1.0;
+            d.heat = Math.min(100, d.heat + Math.max(1, (100 - d.stealth) * 0.08) * heatMult);
+
+            if (d.heat > 85 && Math.random() < 0.12) {
+                d.busted = true;
+                AudioEngine.alert();
+                showToast(`ALERT: ${d.name} got busted by PD!`, 'rose');
+            }
+        } else {
+            d.heat = Math.max(0, d.heat - 0.8 * step);
+        }
+    });
+
+    state.fronts.forEach(f => {
+        if (f.owned && state.cash > 0) {
+            const amount = Math.min(state.cash, Math.ceil((f.ratePerMin / 60) * step));
+            state.cash -= amount;
+            state.bank += amount;
+        }
+    });
+
+    const scannerLv = state.upgrades.find(u => u.id === 'scanner').level;
+    state.heat = Math.max(0, state.heat - (0.5 + scannerLv * 0.15) * step);
+
+    if (state.heat >= 96 && Math.random() < 0.08) {
+        const secLv = state.upgrades.find(u => u.id === 'security').level;
+        const loss = Math.max(50, Math.round(state.cash * (0.32 - secLv * 0.06)));
+        state.cash = Math.max(0, state.cash - loss);
+        state.heat = 45;
+        AudioEngine.alert();
+        showToast(`SWAT LOCKDOWN! Seized $${loss} dirty cash!`, 'rose');
+    }
+
+    if (state.deadDrops.length < 3 && Math.random() < 0.06) {
+        const unlocked = DISTRICTS.filter(d => state.rep >= d.unlockRep);
+        const dist = unlocked[Math.floor(Math.random() * unlocked.length)];
+        const traits = ['Any', 'Chill', 'Energetic', 'Euphoric', 'Stealthy', 'VIP'];
+        const reqTrait = traits[Math.floor(Math.random() * traits.length)];
+        const qty = 3 + Math.floor(Math.random() * 5);
+        const payout = Math.round(qty * 52 * dist.priceMult);
+        state.deadDrops.push({
+            id: 'dd_' + Date.now(),
+            client: NPC_NAMES[Math.floor(Math.random() * NPC_NAMES.length)],
+            district: dist.name,
+            strainReq: reqTrait,
+            qty,
+            payout,
+            expiresIn: 240
+        });
+        AudioEngine.notify();
+        showToast(`New Dead Drop order in ${dist.name}!`, 'purple');
+    }
+
+    updateHUD();
+}
+
+function drawMinimap() {
+    const canvas = document.getElementById('minimap-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width;
+    const scale = size / (WORLD_HALF * 2);
+
+    const toMapX = (wx) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+    const toMapY = (wz) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(0, 0, size, size);
+
+    // District tint blocks
+    DISTRICTS.forEach(d => {
+        const x0 = Math.max(0, toMapX(d.bounds.minX));
+        const y0 = Math.max(0, toMapY(d.bounds.minZ));
+        const x1 = Math.min(size, toMapX(d.bounds.maxX));
+        const y1 = Math.min(size, toMapY(d.bounds.maxZ));
+        ctx.fillStyle = d.color + '18';
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.strokeStyle = d.color + '44';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    });
+
+    // Roads
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 3;
+    [-45, 55].forEach(rx => {
+        ctx.beginPath();
+        ctx.moveTo(toMapX(rx), 0);
+        ctx.lineTo(toMapX(rx), size);
+        ctx.stroke();
+    });
+    [-45, 45].forEach(rz => {
+        ctx.beginPath();
+        ctx.moveTo(0, toMapY(rz));
+        ctx.lineTo(size, toMapY(rz));
+        ctx.stroke();
+    });
+
+    // Safehouse icon (emerald square)
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(toMapX(-105) - 3.5, toMapY(80) - 3.5, 7, 7);
+
+    // NPC Buyers (sky dots)
+    ctx.fillStyle = '#38bdf8';
+    npcBuyers.forEach(n => {
+        ctx.beginPath();
+        ctx.arc(toMapX(n.mesh.position.x), toMapY(n.mesh.position.z), 2.3, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Active Police (rose dots)
+    ctx.fillStyle = '#f43f5e';
+    policeUnits.forEach(c => {
+        if (!c.mesh.visible) return;
+        ctx.beginPath();
+        ctx.arc(toMapX(c.mesh.position.x), toMapY(c.mesh.position.z), 2.8, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Waypoint marker
+    if (waypointPos) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(toMapX(waypointPos.x), toMapY(waypointPos.z), 5, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    // Player marker (bright white/emerald beacon)
+    const px = toMapX(playerPos.x);
+    const py = toMapY(playerPos.z);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}
+
+document.getElementById('minimap-canvas').addEventListener('click', (e) => {
+    const rect = e.target.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    const wx = nx * (WORLD_HALF * 2) - WORLD_HALF;
+    const wz = ny * (WORLD_HALF * 2) - WORLD_HALF;
+    setWaypoint(wx, wz, 'Auto-walking to radar waypoint...');
+});
+
+// ----------------------------------------------------------------------------
+// 12. HUD & TOAST HELPERS
+// ----------------------------------------------------------------------------
+function isNightTime() {
+    const hr = Math.floor(state.timeMinutes / 60);
+    return hr >= 20 || hr < 6;
+}
+
+function getCurrentDistrict() {
+    for (const d of DISTRICTS) {
+        if (playerPos.x >= d.bounds.minX && playerPos.x <= d.bounds.maxX &&
+            playerPos.z >= d.bounds.minZ && playerPos.z <= d.bounds.maxZ) {
+            return d;
+        }
+    }
+    return DISTRICTS[0];
+}
+
+function updateHUD() {
+    document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+    document.getElementById('hud-bank').textContent = `$${state.bank.toLocaleString()}`;
+
+    const lv = Math.floor(state.rep / 100) + 1;
+    document.getElementById('hud-rep').textContent = `Lv.${lv} (${state.rep})`;
+
+    const dist = getCurrentDistrict();
+    const distEl = document.getElementById('hud-district');
+    distEl.textContent = dist.name.toUpperCase();
+    distEl.style.color = dist.color;
+
+    const hr = String(Math.floor(state.timeMinutes / 60)).padStart(2, '0');
+    const mn = String(Math.floor(state.timeMinutes % 60)).padStart(2, '0');
+    const night = isNightTime();
+    document.getElementById('hud-time').textContent = `Day ${state.day} • ${hr}:${mn} (${night ? 'NIGHT' : 'DAY'})`;
+
+    const badge = document.getElementById('curfew-badge');
+    if (night) {
+        badge.textContent = 'NIGHT +25%';
+        badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40';
+    } else {
+        badge.textContent = 'DAYLIGHT HEAT';
+        badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+    }
+
+    // 4-Tier Heat System
+    const tier = Math.min(4, Math.ceil(state.heat / 25));
+    const tierNames = ['Clear', 'Patrol Watch', 'Cruiser Pursuit', 'Narc Sting', 'SWAT Lockdown'];
+    const tierEl = document.getElementById('hud-heat-tier');
+    tierEl.textContent = tierNames[tier];
+    tierEl.className = tier >= 3 ? 'text-[10px] uppercase font-bold tracking-wider text-rose-400' :
+                       tier >= 1 ? 'text-[10px] uppercase font-bold tracking-wider text-amber-400' :
+                                   'text-[10px] uppercase font-bold tracking-wider text-emerald-400';
+
+    const starSpans = document.getElementById('hud-stars').children;
+    for (let i = 0; i < 4; i++) {
+        starSpans[i].className = i < tier ? 'text-rose-500 drop-shadow' : 'text-slate-600';
+    }
+    document.getElementById('hud-heat-bar').style.width = `${state.heat}%`;
+
+    const siren = document.getElementById('siren-overlay');
+    if (tier >= 3) siren.classList.remove('hidden');
+    else siren.classList.add('hidden');
+
+    // Objective Tracker sync
+    const obj = computeNextObjective();
+    const stepNum = document.getElementById('quest-step-num');
+    const qText = document.getElementById('quest-text');
+    const stepNumSm = document.getElementById('quest-step-num-sm');
+    const qTextSm = document.getElementById('quest-text-sm');
+    if (stepNum) stepNum.textContent = obj.step;
+    if (qText) qText.textContent = obj.text;
+    if (stepNumSm) stepNumSm.textContent = `STEP ${obj.step}`;
+    if (qTextSm) qTextSm.textContent = obj.text;
+
+    const invEl = document.getElementById('hud-inventory');
+    if (state.packaged.length === 0) {
+        invEl.innerHTML = `<span class="text-slate-500 italic">Empty — Craft & bag in Safehouse</span>`;
+    } else {
+        invEl.innerHTML = state.packaged.map(p =>
+            `<span class="bg-slate-800 border border-slate-700 px-2 py-0.5 rounded-lg text-slate-200">
+                <strong class="text-emerald-400">${p.qty}x</strong> ${p.name} <span class="text-slate-400">($${p.unitValue})</span>
+            </span>`
+        ).join('');
+    }
+}
+
+function showToast(msg, color = 'emerald') {
+    const container = document.getElementById('toast-container');
+    const colors = {
+        emerald: 'border-emerald-500/70 bg-slate-900/95 text-emerald-300',
+        rose: 'border-rose-500/70 bg-slate-900/95 text-rose-300',
+        amber: 'border-amber-500/70 bg-slate-900/95 text-amber-300',
+        purple: 'border-purple-500/70 bg-slate-900/95 text-purple-300',
+        sky: 'border-sky-500/70 bg-slate-900/95 text-sky-300'
+    };
+    const div = document.createElement('div');
+    div.className = `border-l-4 ${colors[color] || colors.emerald} px-3.5 py-2 rounded-r-xl shadow-xl text-xs font-semibold backdrop-blur-md transition-opacity duration-300`;
+    div.textContent = msg;
+    container.appendChild(div);
+    setTimeout(() => {
+        div.style.opacity = '0';
+        setTimeout(() => div.remove(), 300);
+    }, 3400);
+}
+
+// ----------------------------------------------------------------------------
+// 13. MAIN 60FPS ANIMATION LOOP
+// ----------------------------------------------------------------------------
+let lastFrameTime = performance.now();
+
+function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+    lastFrameTime = now;
+
+    updateSimulation(dt);
+
+    if (!isAnyModalOpen()) {
+        if (keysPressed['q']) camYaw += 1.8 * dt;
+        if (keysPressed['r']) camYaw -= 1.8 * dt;
+
+        let forward = 0, strafe = 0;
+        if (keysPressed['w'] || keysPressed['arrowup']) forward += 1;
+        if (keysPressed['s'] || keysPressed['arrowdown']) forward -= 1;
+        if (keysPressed['a'] || keysPressed['arrowleft']) strafe -= 1;
+        if (keysPressed['d'] || keysPressed['arrowright']) strafe += 1;
+
+        if (forward !== 0 || strafe !== 0) {
+            clearWaypoint();
+            const moveSpeed = 16.5 * dt;
+            const sinY = Math.sin(camYaw);
+            const cosY = Math.cos(camYaw);
+
+            const dx = (-sinY * forward + cosY * strafe);
+            const dz = (-cosY * forward - sinY * strafe);
+            const len = Math.hypot(dx, dz) || 1;
+
+            playerPos.x = Math.max(-WORLD_HALF + 5, Math.min(WORLD_HALF - 5, playerPos.x + (dx / len) * moveSpeed));
+            playerPos.z = Math.max(-WORLD_HALF + 5, Math.min(WORLD_HALF - 5, playerPos.z + (dz / len) * moveSpeed));
+            playerGroup.position.copy(playerPos);
+            playerGroup.rotation.y = Math.atan2(dx, dz);
+        } else if (waypointPos) {
+            const toTargetX = waypointPos.x - playerPos.x;
+            const toTargetZ = waypointPos.z - playerPos.z;
+            const distToWp = Math.hypot(toTargetX, toTargetZ);
+            if (distToWp < 1.8) {
+                clearWaypoint();
+            } else {
+                const moveSpeed = 16.0 * dt;
+                playerPos.x += (toTargetX / distToWp) * moveSpeed;
+                playerPos.z += (toTargetZ / distToWp) * moveSpeed;
+                playerGroup.position.copy(playerPos);
+                playerGroup.rotation.y = Math.atan2(toTargetX, toTargetZ);
+            }
+        }
+    }
+
+    const camX = playerPos.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+    const camY = playerPos.y + Math.sin(camPitch) * camDist;
+    const camZ = playerPos.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.14);
+    camera.lookAt(playerPos.x, playerPos.y + 1.3, playerPos.z);
+
+    const night = isNightTime();
+    const targetBg = night ? new THREE.Color(0x070d1b) : new THREE.Color(0x38bdf8);
+    scene.background.lerp(targetBg, 0.03);
+    scene.fog.color.copy(scene.background);
+    dirLight.intensity = night ? 0.42 : 1.3;
+
+    // Pulse emissive lamps & neon signs
+    const lampIntensity = night ? 2.1 : 0.85;
+    emissiveLamps.forEach(lamp => {
+        if (lamp.material && lamp.material.emissiveIntensity !== undefined) {
+            lamp.material.emissiveIntensity = lampIntensity;
+        }
+    });
+
+    // Update city traffic
+    trafficCars.forEach(car => {
+        if (car.axis === 'z') {
+            car.mesh.position.z += car.speed * car.dir * dt;
+            if (Math.abs(car.mesh.position.z - car.origin) > car.range) car.dir *= -1;
+            car.mesh.rotation.y = car.dir > 0 ? 0 : Math.PI;
+        } else {
+            car.mesh.position.x += car.speed * car.dir * dt;
+            if (Math.abs(car.mesh.position.x - car.origin) > car.range) car.dir *= -1;
+            car.mesh.rotation.y = car.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+    });
+
+    // Nearest interactable check
+    let nearest = null;
+    let nearestDist = 999;
+
+    interactables.forEach(item => {
+        const dist = playerPos.distanceTo(item.pos);
+        if (dist < item.radius && dist < nearestDist) {
+            nearest = item;
+            nearestDist = dist;
+        }
+    });
+
+    npcBuyers.forEach(npc => {
+        if (npc.cooldown > 0) npc.cooldown = Math.max(0, npc.cooldown - dt);
+        npc.wanderAngle += dt * 0.55;
+        npc.mesh.position.x = npc.homePos.x + Math.cos(npc.wanderAngle) * 2.0;
+        npc.mesh.position.z = npc.homePos.z + Math.sin(npc.wanderAngle) * 2.0;
+
+        const dist = playerPos.distanceTo(npc.mesh.position);
+        if (dist < 4.2 && npc.cooldown <= 0 && dist < nearestDist) {
+            nearest = { type: 'npc', npc, label: `Deal with ${npc.name}` };
+            nearestDist = dist;
+        }
+    });
+
+    currentInteractTarget = nearest;
+    const promptEl = document.getElementById('interact-prompt');
+    if (nearest && !isAnyModalOpen()) {
+        document.getElementById('interact-label').textContent = nearest.label;
+        promptEl.classList.remove('hidden');
+    } else {
+        promptEl.classList.add('hidden');
+    }
+
+    // Police patrols & vision detection
+    const heatTier = Math.min(4, Math.ceil(state.heat / 25));
+    policeUnits.forEach(cop => {
+        const visible = (cop.type === 'foot') ||
+                        (cop.type === 'cruiser' && heatTier >= 1) ||
+                        (cop.type === 'swat' && heatTier >= 3);
+        cop.mesh.visible = visible;
+        if (!visible) return;
+
+        if (cop.axis === 'z') {
+            cop.mesh.position.z += cop.speed * cop.dir * dt;
+            if (Math.abs(cop.mesh.position.z - cop.origin.z) > cop.range) cop.dir *= -1;
+            cop.mesh.rotation.y = cop.dir > 0 ? 0 : Math.PI;
+        } else {
+            cop.mesh.position.x += cop.speed * cop.dir * dt;
+            if (Math.abs(cop.mesh.position.x - cop.origin.x) > cop.range) cop.dir *= -1;
+            cop.mesh.rotation.y = cop.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+
+        if (state.heat > 12) {
+            const distToPlayer = cop.mesh.position.distanceTo(playerPos);
+            if (distToPlayer < cop.visionRange * 0.8) {
+                state.heat = Math.min(100, state.heat + 7.5 * dt);
+            }
+        }
+    });
+
+    drawMinimap();
+    renderer.render(scene, camera);
+}
+
+window.onload = function() {
+    loadGame();
+    init3DWorld();
+    updateHUD();
+    showToast('Welcome to expanded Port Vance! Click the Radar to auto-walk or press [E]/[Space] at your Safehouse.', 'emerald');
+    requestAnimationFrame(animate);
+};
+</script>
+</body>
+</html>
